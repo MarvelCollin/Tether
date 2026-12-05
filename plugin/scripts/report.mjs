@@ -9,7 +9,7 @@ function loadAll() {
   let names = []
   try { names = readdirSync(dir) } catch { return [] }
   return names
-    .filter((name) => name.endsWith('.json') && name !== 'active.json')
+    .filter((name) => name.endsWith('.json') && name !== 'active.json' && name !== 'project-pins.json')
     .map((name) => { try { return JSON.parse(readFileSync(join(dir, name), 'utf8')) } catch { return null } })
     .filter(Boolean)
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))

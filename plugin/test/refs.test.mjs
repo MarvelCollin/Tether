@@ -55,6 +55,11 @@ test('references in a creation or deletion sentence are not judged', () => {
   assert.deepEqual(result.problems, [])
 })
 
+test('references in a sentence that says the file does not exist are not judged', () => {
+  const message = 'The legacy module requires `src/catalog-cjs.js`, which does not exist in this project.\n`test/receipt.test.js` tidak ada.'
+  assert.deepEqual(checkRefs(message, { projectDir: root }).problems, [])
+})
+
 test('absolute paths outside the project are not judged', () => {
   const outside = process.platform === 'win32' ? 'C:/Windows/nowhere.txt:5' : '/etc/nowhere.conf:5'
   assert.deepEqual(checkRefs(`See \`${outside}\`.`, { projectDir: root }).problems, [])

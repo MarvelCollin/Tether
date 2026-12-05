@@ -1,5 +1,6 @@
 import { activeSessionId, loadLedger, saveLedger, ledgerLabel, projectDirOf } from './store.mjs'
 import { activePins, addPin, supersedePin } from './ledger.mjs'
+import { loadProjectPins, promote, demote } from './recurrence.mjs'
 import { readdirSync } from 'node:fs'
 
 const LEDGER_ARG = {
@@ -24,14 +25,14 @@ export const TOOLS = [
   },
   {
     name: 'tether_pin',
-    description: 'List, add or supersede the user constraints Tether keeps in force for this session. Add a constraint the user stated that is missing from the list; supersede one the user has replaced or withdrawn.',
+    description: 'List, add or supersede the user constraints Tether keeps in force for this session. Add a constraint the user stated that is missing from the list; supersede one the user has replaced or withdrawn. Promote a pin to every future session of this project, or demote a permanent one, only when the user asks for it.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'add', 'supersede'] },
+        action: { type: 'string', enum: ['list', 'add', 'supersede', 'promote', 'demote'] },
         text: { type: 'string', description: 'For add: the constraint, quoted or closely paraphrased from the user.' },
         fromPrompt: { type: 'integer', minimum: 1, description: 'For add: the prompt number the constraint came from.' },
-        id: { type: 'string', description: 'For supersede: the pin id, such as P3.' },
+        id: { type: 'string', description: 'For supersede and promote: a session pin id such as P3. For demote: a permanent pin id such as G1.' },
         reason: { type: 'string', description: 'For supersede: what the user said that replaced it.' },
         ledger: LEDGER_ARG
       },
@@ -50,7 +51,7 @@ function resolveSession(projectDir, label, env) {
   const wanted = String(label).replace(/[^A-Za-z0-9_-]/g, '')
   let names = []
   try { names = readdirSync(projectDirOf(projectDir, env)) } catch {}
-  const match = names.filter((name) => name.endsWith('.json') && name !== 'active.json' && name.startsWith(wanted))
+  const match = names.filter((name) => name.endsWith('.json') && name !== 'active.json' && name !== 'project-pins.json' && name.startsWith(wanted))
   if (match.length !== 1) throw new Error(`tether: ledger "${label}" ${match.length ? 'is ambiguous' : 'not found'}`)
   return match[0].slice(0, -'.json'.length)
 }
@@ -71,11 +72,11 @@ function recall(ledger, { numbers, query, limit = 10 }) {
   return [header, ...shown.map((entry) => `[prompt ${entry.n}, ${entry.at}]\n${entry.text}`)].join('\n\n')
 }
 
-function listPins(ledger) {
-  if (!ledger.pins.length) return `Ledger ${ledgerLabel(ledger)} has no pins.`
-  return ledger.pins
-    .map((pin) => `${pin.id} [${pin.status}${pin.status === 'superseded' && pin.supersededBy ? ` by ${pin.supersededBy}` : ''}] (prompt ${pin.fromPrompt ?? '?'}, ${pin.source}): ${pin.text}`)
-    .join('\n')
+function listPins(ledger, env) {
+  const permanent = loadProjectPins(ledger.projectDir, env).map((pin) => `${pin.id} [permanent]: ${pin.text}`)
+  const session = ledger.pins.map((pin) => `${pin.id} [${pin.status}${pin.status === 'superseded' && pin.supersededBy ? ` by ${pin.supersededBy}` : ''}] (prompt ${pin.fromPrompt ?? '?'}, ${pin.source}): ${pin.text}`)
+  if (!permanent.length && !session.length) return `Ledger ${ledgerLabel(ledger)} has no pins.`
+  return [...permanent, ...session].join('\n')
 }
 
 export function callTool(name, args = {}, { projectDir, env = process.env } = {}) {
@@ -83,7 +84,17 @@ export function callTool(name, args = {}, { projectDir, env = process.env } = {}
   const ledger = loadLedger(projectDir, sessionId, env)
   if (name === 'tether_recall') return recall(ledger, args)
   if (name !== 'tether_pin') throw new Error(`tether: unknown tool ${name}`)
-  if (args.action === 'list') return listPins(ledger)
+  if (args.action === 'list') return listPins(ledger, env)
+  if (args.action === 'promote') {
+    if (!args.id) throw new Error('tether: promote needs a pin id such as P3')
+    const { pin, created } = promote(ledger, args.id, env)
+    return created ? `${args.id} is now permanent for this project as ${pin.id}: ${pin.text}` : `Already permanent as ${pin.id}.`
+  }
+  if (args.action === 'demote') {
+    if (!args.id) throw new Error('tether: demote needs a permanent pin id such as G1')
+    const remaining = demote(ledger.projectDir, args.id, env)
+    return `${args.id} is no longer permanent. Permanent pins left: ${remaining.map((pin) => pin.id).join(', ') || 'none'}.`
+  }
   if (args.action === 'add') {
     const fromPrompt = Number.isInteger(args.fromPrompt) && args.fromPrompt <= ledger.prompts.length ? args.fromPrompt : null
     const { pin, created } = addPin(ledger, args.text, { source: 'agent', fromPrompt })

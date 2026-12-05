@@ -84,7 +84,7 @@ export function activeSessionId(projectDir, env = process.env) {
 
 function prune(dir) {
   const ledgers = readdirSync(dir)
-    .filter((name) => name.endsWith('.json') && name !== 'active.json')
+    .filter((name) => name.endsWith('.json') && name !== 'active.json' && name !== 'project-pins.json')
     .map((name) => ({ name, mtime: statSync(join(dir, name)).mtimeMs }))
     .sort((a, b) => b.mtime - a.mtime)
   for (const stale of ledgers.slice(KEEP_LEDGERS)) {

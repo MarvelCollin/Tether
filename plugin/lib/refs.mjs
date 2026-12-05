@@ -7,6 +7,7 @@ const INLINE_CODE = /`([^`\n]+)`/g
 const BARE_PATH = /(?<![\w/\\.@:-])((?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|[\\/])?(?:[\w@.-]+[\\/])+[\w@.-]+\.[A-Za-z0-9]{1,8})(?::(\d+)(?:-(\d+))?)?(?![\w/\\])/g
 const EXTENSIONLESS = new Set(['Makefile', 'Dockerfile', 'Procfile', 'Gemfile', 'Rakefile', 'LICENSE', 'Justfile'])
 const INTENT_WORDS = /\b(create|creating|will add|would add|could add|should add|you can add|new file|add a|adding|rename|renamed|delete|deleted|remove|removed|moved|move|generate|generated later|buat|bikin|tambahkan|akan|hapus|dihapus|pindahkan)\b/i
+const ABSENCE_WORDS = /(does ?n[o']t exist|does not exist|doesn't exist|don't exist|do not exist|not exist|no longer exists|is missing|are missing|missing file|no such file|not found|isn't there|is not there|tidak ada|belum ada|gak ada|ga ada|nggak ada)/i
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'coverage', '.next', '.venv', 'venv', '__pycache__', 'target', 'vendor'])
 const MAX_WALK = 20000
 
@@ -120,7 +121,7 @@ export function checkRefs(message, { projectDir, cwd = projectDir } = {}) {
   const problems = []
   const checked = []
   for (const ref of extractRefs(message)) {
-    if (INTENT_WORDS.test(ref.context)) continue
+    if (INTENT_WORDS.test(ref.context) || ABSENCE_WORDS.test(ref.context)) continue
     const native = toNativePath(ref.target)
     let resolved = null
     if (isAbsolute(native)) {

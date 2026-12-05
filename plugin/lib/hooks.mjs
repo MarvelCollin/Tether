@@ -1,6 +1,8 @@
-import { loadLedger, saveLedger } from './store.mjs'
-import { recordPrompt, recordCompaction, recordToolUse, recordCheck, recordInjection } from './ledger.mjs'
-import { pinCard, pinsSignature, precompactInstructions, restoreBlock, refNudge } from './render.mjs'
+import { loadLedger, saveLedger, ledgerLabel } from './store.mjs'
+import { activePins, recordPrompt, recordCompaction, recordToolUse, recordCheck, recordInjection } from './ledger.mjs'
+import { pinCard, pinLines, pinsSignature, precompactInstructions, restoreBlock, refNudge, projectPinsBlock } from './render.mjs'
+import { recordRequirements, countStep, markAnchored, anchorBlock } from './anchor.mjs'
+import { loadProjectPins, recurrence } from './recurrence.mjs'
 import { checkRefs } from './refs.mjs'
 import { assessClaims } from './claims.mjs'
 
@@ -31,6 +33,10 @@ function context(event, text) {
   return text ? { hookSpecificOutput: { hookEventName: event, additionalContext: text } } : null
 }
 
+function safeRecurrence(ledger, env) {
+  try { return recurrence(ledger, env) } catch { return {} }
+}
+
 export function handle(event, input, env = process.env) {
   const projectDir = projectDirOf(input, env)
   const ledger = loadLedger(projectDir, input.session_id, env)
@@ -40,9 +46,10 @@ export function handle(event, input, env = process.env) {
     case 'UserPromptSubmit': {
       const recorded = recordPrompt(ledger, input.prompt)
       if (!recorded) return null
+      recordRequirements(ledger, recorded.entry)
       const n = recorded.entry.n
       if (shouldSendCard(ledger, n, env)) {
-        const card = pinCard(ledger, n)
+        const card = pinCard(ledger, n, { recurring: safeRecurrence(ledger, env), projectPins: loadProjectPins(projectDir, env) })
         if (card) {
           output = context(event, card)
           ledger.lastCard = { prompt: n, signature: pinsSignature(ledger) }
@@ -62,22 +69,40 @@ export function handle(event, input, env = process.env) {
       break
     }
     case 'SessionStart': {
-      if (input.source !== 'compact') return null
-      const block = restoreBlock(ledger)
-      if (!block) return null
-      output = context(event, block)
-      recordInjection(ledger, 'restore', block)
-      break
+      if (input.source === 'compact') {
+        const block = restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env) })
+        markAnchored(ledger)
+        if (block) {
+          output = context(event, block)
+          recordInjection(ledger, 'restore', block)
+        }
+        break
+      }
+      if (input.source === 'startup' || input.source === 'clear') {
+        const block = projectPinsBlock(loadProjectPins(projectDir, env))
+        if (!block) return null
+        output = context(event, block)
+        recordInjection(ledger, 'project', block)
+        break
+      }
+      return null
     }
     case 'PostToolUse':
     case 'PostToolUseFailure': {
-      const kind = recordToolUse(ledger, {
+      recordToolUse(ledger, {
         toolName: input.tool_name,
         toolInput: input.tool_input,
         failed: event === 'PostToolUseFailure',
         error: input.error
       })
-      if (!kind) return null
+      if (!input.agent_id && countStep(ledger, env)) {
+        const block = anchorBlock(ledger, { pinLines: (budget) => pinLines(activePins(ledger), budget), label: ledgerLabel(ledger) })
+        markAnchored(ledger)
+        if (block) {
+          output = context(event, block)
+          recordInjection(ledger, 'anchor', block)
+        }
+      }
       break
     }
     case 'Stop': {

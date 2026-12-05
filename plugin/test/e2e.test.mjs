@@ -148,3 +148,57 @@ test('the MCP server lists tools, recalls prompts and edits pins', async () => {
   assert.equal(responses.get(7).result.isError, true)
   assert.equal(responses.get(8).error.code, -32601)
 })
+
+test('a long autonomous run is re-anchored every N tool calls with the task and listed items', () => {
+  const anchorEnv = { ...env, TETHER_ANCHOR: '3' }
+  const run = (event, payload) => {
+    const result = spawnSync(process.execPath, [join(scripts, 'hook.mjs'), event], {
+      input: JSON.stringify({ session_id: 'auto-session-01', cwd: project, ...payload }),
+      env: anchorEnv,
+      encoding: 'utf8'
+    })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout
+  }
+  const spec = 'Build this alone, never use semicolons, and do not stop until done.\n1. src/a.js adds numbers\n2. src/b.js formats totals with dots like 1.569.201\n3. src/c.js cuts names to 21 characters plus ...'
+  run('UserPromptSubmit', { prompt: spec })
+  const outputs = [1, 2, 3, 4].map(() => run('PostToolUse', { tool_name: 'Read', tool_input: { file_path: 'x' }, tool_response: {} }))
+  assert.deepEqual(outputs.map((out) => Boolean(out)), [false, false, true, false])
+  const anchor = context(outputs[2])
+  assert.match(anchor, /reminder after 3 tool calls/)
+  assert.match(anchor, /R2 \(p1\): src\/b\.js formats totals with dots like 1\.569\.201/)
+  assert.match(anchor, /never use semicolons/)
+  assert.equal(run('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {}, agent_id: 'sub-1' }), '')
+  run('PostCompact', { trigger: 'auto', compact_summary: 'Building modules.' })
+  const restored = context(run('SessionStart', { source: 'compact' }))
+  assert.match(restored, /Items the user listed:\n- R1 \(p1\): src\/a\.js adds numbers/)
+})
+
+test('a pin promoted through MCP is loaded at the start of the next session', async () => {
+  const server = spawn(process.execPath, [join(scripts, 'mcp.mjs')], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  let buffer = ''
+  const replies = []
+  server.stdout.on('data', (chunk) => {
+    buffer += chunk
+    let newline
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      replies.push(JSON.parse(buffer.slice(0, newline)))
+      buffer = buffer.slice(newline + 1)
+    }
+  })
+  hook('UserPromptSubmit', { prompt: 'Never commit generated files.' })
+  server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'tether_pin', arguments: { action: 'list' } } })}\n`)
+  const deadline = Date.now() + 5000
+  while (replies.length < 1 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
+  const id = /(P\d+) \[active\] \(prompt \d+, auto\): Never commit generated files\./.exec(replies[0].result.content[0].text)[1]
+  server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'tether_pin', arguments: { action: 'promote', id } } })}\n`)
+  while (replies.length < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
+  server.kill()
+  assert.match(replies[1].result.content[0].text, /is now permanent for this project as G1/)
+  const next = spawnSync(process.execPath, [join(scripts, 'hook.mjs'), 'SessionStart'], {
+    input: JSON.stringify({ session_id: 'next-session-01', cwd: project, source: 'startup' }),
+    env,
+    encoding: 'utf8'
+  })
+  assert.match(JSON.parse(next.stdout).hookSpecificOutput.additionalContext, /G1: Never commit generated files\./)
+})
