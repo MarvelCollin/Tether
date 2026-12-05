@@ -113,8 +113,43 @@ function ranges(numbers) {
   return out.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ')
 }
 
-export function restoreBlock(ledger, { projectPins = [] } = {}) {
+export function restoreMode(env = process.env) {
+  return String(env.TETHER_RESTORE ?? '').toLowerCase() === 'full' ? 'full' : 'adaptive'
+}
+
+export function restoreBlock(ledger, { projectPins = [], mode = 'adaptive' } = {}) {
   if (!ledger.prompts.length && !ledger.pins.length) return ''
+  const compaction = lastCompaction(ledger)
+  if (mode === 'adaptive' && compaction?.measured) return adaptiveRestore(ledger, compaction, projectPins)
+  return fullRestore(ledger, projectPins)
+}
+
+function adaptiveRestore(ledger, compaction, projectPins) {
+  const label = ledgerLabel(ledger)
+  const lostPins = activePins(ledger).filter((pin) => compaction.dropped.includes(pin.id))
+  const lostRequirements = (ledger.requirements ?? []).filter((requirement) => (compaction.droppedRequirements ?? []).includes(requirement.id))
+  const lostPrompts = ledger.prompts.filter((entry) => (compaction.droppedPrompts ?? []).includes(entry.n))
+  const counts = `${compaction.kept.length + compaction.dropped.length} constraints, ${(ledger.requirements ?? []).length} listed items and ${ledger.prompts.length} prompts`
+  const parts = []
+  if (projectPins.length) parts.push('Constraints the user made permanent for this project:', ...projectPinLines(projectPins))
+  if (!lostPins.length && !lostRequirements.length && !lostPrompts.length) {
+    parts.unshift(`Tether ${label} checked the compaction summary against the user's ${counts}: nothing is missing. The exact wording is readable with tether_recall.`)
+    return parts.join('\n')
+  }
+  parts.unshift(`Tether ${label} checked the compaction summary against the user's ${counts}. These were missing from the summary and are restored here in the user's words:`)
+  if (lostPins.length) parts.push('Constraints:', ...pinLines(lostPins, 2500))
+  if (lostRequirements.length) parts.push('Listed items:', ...lostRequirements.map((requirement) => `- ${requirement.id} (p${requirement.fromPrompt}): ${requirement.text}`))
+  if (lostPrompts.length) {
+    const used = parts.join('\n').length
+    const { shown, hidden } = selectPrompts(lostPrompts, BUDGET.restore - used - 200, BUDGET.promptCap)
+    if (shown.length) parts.push('Prompts the summary did not cover, verbatim:', ...shown.map((block) => block.text))
+    if (hidden.length) parts.push(`Prompts ${ranges(hidden)} are readable with tether_recall.`)
+  }
+  const text = parts.join('\n')
+  return text.length > BUDGET.restore ? `${text.slice(0, BUDGET.restore - 1)}…` : text
+}
+
+function fullRestore(ledger, projectPins) {
   const pins = activePins(ledger)
   const parts = [`Tether ledger ${ledgerLabel(ledger)}, restored after context compaction. The summary can be lossy; the user's own words below are the record.`]
   if (projectPins.length) parts.push('Constraints the user made permanent for this project:', ...projectPinLines(projectPins))

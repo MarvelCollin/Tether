@@ -1,6 +1,6 @@
 import { loadLedger, saveLedger, ledgerLabel } from './store.mjs'
 import { activePins, recordPrompt, recordCompaction, recordToolUse, recordCheck, recordInjection } from './ledger.mjs'
-import { pinCard, pinLines, pinsSignature, precompactInstructions, restoreBlock, refNudge, projectPinsBlock } from './render.mjs'
+import { pinCard, pinLines, pinsSignature, precompactInstructions, restoreBlock, restoreMode, refNudge, projectPinsBlock } from './render.mjs'
 import { recordRequirements, countStep, markAnchored, anchorBlock } from './anchor.mjs'
 import { loadProjectPins, recurrence } from './recurrence.mjs'
 import { checkRefs } from './refs.mjs'
@@ -70,7 +70,7 @@ export function handle(event, input, env = process.env) {
     }
     case 'SessionStart': {
       if (input.source === 'compact') {
-        const block = restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env) })
+        const block = restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env), mode: restoreMode(env) })
         markAnchored(ledger)
         if (block) {
           output = context(event, block)

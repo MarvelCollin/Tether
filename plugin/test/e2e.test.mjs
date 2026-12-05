@@ -56,20 +56,35 @@ test('a session keeps constraints and working state across compaction', () => {
 
   assert.equal(hook('PostCompact', { trigger: 'manual', compact_summary: 'The user is building a cart.' }), '')
   const restored = context(hook('SessionStart', { source: 'compact' }))
-  assert.match(restored, /restored after context compaction/)
-  assert.match(restored, /did not carry: P1/)
-  assert.match(restored, /Files edited in this session: src\/cart\.js\./)
-  assert.match(restored, /Last test run: `node --test`, passed\./)
-  assert.match(restored, /\[prompt 1\]\nBuild a cart module\./)
-  assert.match(restored, /Tax is 11%/)
+  assert.match(restored, /missing from the summary and are restored here in the user's words/)
+  assert.match(restored, /P1 \(p2\): Never use semicolons\./)
+  assert.match(restored, /\[prompt 2\]\nNever use semicolons\. Tax is 11%\./)
+  assert.doesNotMatch(restored, /\[prompt 1\]/)
+
+  const full = spawnSync(process.execPath, [join(scripts, 'hook.mjs'), 'SessionStart'], {
+    input: JSON.stringify({ session_id: session, cwd: project, source: 'compact' }),
+    env: { ...env, TETHER_RESTORE: 'full' },
+    encoding: 'utf8'
+  })
+  const fullBlock = context(full.stdout)
+  assert.match(fullBlock, /restored after context compaction/)
+  assert.match(fullBlock, /did not carry: P1/)
+  assert.match(fullBlock, /Files edited in this session: src\/cart\.js\./)
+  assert.match(fullBlock, /Last test run: `node --test`, passed\./)
+
+  hook('PostCompact', { trigger: 'auto', compact_summary: 'The user is building a cart module. Rule: never use semicolons. Tax is 11%. They asked to add a test.' })
+  const quiet = context(hook('SessionStart', { source: 'compact' }))
+  assert.match(quiet, /checked the compaction summary against the user's 1 constraints, 0 listed items and 3 prompts: nothing is missing/)
+  assert.ok(quiet.length < 250)
 
   assert.equal(hook('SessionStart', { source: 'startup' }), '')
   assert.equal(hook('SessionStart', { source: 'resume' }), '')
 
   const ledger = JSON.parse(readFileSync(ledgerPath(project, session, env), 'utf8'))
   assert.equal(ledger.injected.card, card.length)
-  assert.equal(ledger.injected.restore, restored.length)
+  assert.equal(ledger.injected.restore, restored.length + fullBlock.length + quiet.length)
   assert.equal(ledger.injected.precompact, instructions.length)
+  assert.deepEqual(ledger.compactions.map((record) => record.droppedPrompts), [[2], []])
 })
 
 test('stop nudges once about a bad file reference and records it', () => {
@@ -171,7 +186,7 @@ test('a long autonomous run is re-anchored every N tool calls with the task and 
   assert.equal(run('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {}, agent_id: 'sub-1' }), '')
   run('PostCompact', { trigger: 'auto', compact_summary: 'Building modules.' })
   const restored = context(run('SessionStart', { source: 'compact' }))
-  assert.match(restored, /Items the user listed:\n- R1 \(p1\): src\/a\.js adds numbers/)
+  assert.match(restored, /Listed items:\n- R1 \(p1\): src\/a\.js adds numbers/)
 })
 
 test('a pin promoted through MCP is loaded at the start of the next session', async () => {

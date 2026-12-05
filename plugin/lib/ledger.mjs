@@ -60,12 +60,25 @@ export function pinSurvives(pin, summary) {
   return present / words.length >= 0.6
 }
 
+export function promptSurvives(text, summary) {
+  const haystack = normalize(summary)
+  const tokens = [...new Set(contentTokens(text))]
+  const numbers = tokens.filter((token) => /\d/.test(token))
+  const words = tokens.filter((token) => !/\d/.test(token) && token.length >= 5)
+  const numberShare = numbers.length ? numbers.filter((number) => haystack.includes(number)).length / numbers.length : 1
+  const wordShare = words.length ? words.filter((word) => haystack.includes(word)).length / words.length : 1
+  return numberShare >= 0.9 && wordShare >= 0.5
+}
+
 export function recordCompaction(ledger, { trigger, summary }) {
+  const text = summary ?? ''
   const pins = activePins(ledger)
   const kept = []
   const dropped = []
-  for (const pin of pins) (pinSurvives(pin, summary ?? '') ? kept : dropped).push(pin.id)
-  const record = { at: now(), trigger: trigger ?? 'unknown', afterPrompt: ledger.prompts.length, summaryChars: (summary ?? '').length, kept, dropped }
+  for (const pin of pins) (pinSurvives(pin, text) ? kept : dropped).push(pin.id)
+  const droppedRequirements = (ledger.requirements ?? []).filter((requirement) => !pinSurvives(requirement, text)).map((requirement) => requirement.id)
+  const droppedPrompts = ledger.prompts.filter((entry) => !promptSurvives(entry.text, text)).map((entry) => entry.n)
+  const record = { at: now(), trigger: trigger ?? 'unknown', afterPrompt: ledger.prompts.length, summaryChars: text.length, measured: Boolean(text), kept, dropped, droppedRequirements, droppedPrompts }
   ledger.compactions.push(record)
   return record
 }
