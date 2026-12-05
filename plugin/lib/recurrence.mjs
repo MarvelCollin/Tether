@@ -74,14 +74,22 @@ function saveProjectPins(projectDir, pins, env) {
   renameSync(tmp, path)
 }
 
+function inUserWords(ledger, text) {
+  const wanted = String(text).toLowerCase().replace(/\s+/g, ' ').replace(/[.!?]+$/, '').trim()
+  return ledger.prompts.some((entry) => entry.text.toLowerCase().replace(/\s+/g, ' ').includes(wanted))
+}
+
 export function promote(ledger, pinId, env = process.env) {
   const pin = ledger.pins.find((candidate) => candidate.id === pinId)
   if (!pin) throw new Error(`tether: no pin ${pinId}`)
+  if (pin.source === 'agent' && !inUserWords(ledger, pin.text)) {
+    throw new Error(`tether: ${pinId} was added by the agent and its wording is not in any of the user's prompts; only the user's own constraints can be made permanent`)
+  }
   const pins = loadProjectPins(ledger.projectDir, env)
   const existing = pins.find((projectPin) => similarity(projectPin.text, pin.text) >= 0.9)
   if (existing) return { pin: existing, created: false }
   const next = Math.max(0, ...pins.map((projectPin) => Number(projectPin.id.slice(1)) || 0)) + 1
-  const created = { id: `G${next}`, text: pin.text, fromSession: ledger.sessionId.slice(0, 8), fromPin: pin.id, at: new Date().toISOString() }
+  const created = { id: `G${next}`, text: pin.text, source: pin.source, fromSession: ledger.sessionId.slice(0, 8), fromPin: pin.id, at: new Date().toISOString() }
   saveProjectPins(ledger.projectDir, [...pins, created], env)
   return { pin: created, created: true }
 }

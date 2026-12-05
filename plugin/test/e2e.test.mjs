@@ -54,27 +54,31 @@ test('a session keeps constraints and working state across compaction', () => {
   assert.match(instructions, /word for word/)
   assert.match(instructions, /P1 \(p2\)/)
 
+  const toolCall = (extraEnv = {}) => spawnSync(process.execPath, [join(scripts, 'hook.mjs'), 'PostToolUse'], {
+    input: JSON.stringify({ session_id: session, cwd: project, tool_name: 'Read', tool_input: {}, tool_response: {} }),
+    env: { ...env, ...extraEnv },
+    encoding: 'utf8'
+  }).stdout
+
+  assert.equal(hook('SessionStart', { source: 'compact' }), '')
   assert.equal(hook('PostCompact', { trigger: 'manual', compact_summary: 'The user is building a cart.' }), '')
-  const restored = context(hook('SessionStart', { source: 'compact' }))
+  const restored = context(toolCall())
   assert.match(restored, /missing from the summary and are restored here in the user's words/)
   assert.match(restored, /P1 \(p2\): Never use semicolons\./)
   assert.match(restored, /\[prompt 2\]\nNever use semicolons\. Tax is 11%\./)
   assert.doesNotMatch(restored, /\[prompt 1\]/)
 
+  hook('SessionStart', { source: 'compact' })
   hook('PostCompact', { trigger: 'manual', compact_summary: 'The user is building a cart.' })
-  const full = spawnSync(process.execPath, [join(scripts, 'hook.mjs'), 'SessionStart'], {
-    input: JSON.stringify({ session_id: session, cwd: project, source: 'compact' }),
-    env: { ...env, TETHER_RESTORE: 'full' },
-    encoding: 'utf8'
-  })
-  const fullBlock = context(full.stdout)
+  const fullBlock = context(toolCall({ TETHER_RESTORE: 'full' }))
   assert.match(fullBlock, /restored after context compaction/)
   assert.match(fullBlock, /did not carry: P1/)
   assert.match(fullBlock, /Files edited in this session: src\/cart\.js\./)
   assert.match(fullBlock, /Last test run: `node --test`, passed\./)
 
+  hook('SessionStart', { source: 'compact' })
   hook('PostCompact', { trigger: 'auto', compact_summary: 'The user is building a cart module. Rule: never use semicolons. Tax is 11%. They asked to add a test.' })
-  const quiet = context(hook('SessionStart', { source: 'compact' }))
+  const quiet = context(toolCall())
   assert.match(quiet, /checked the compaction summary against the user's 1 constraints, 0 listed items and 3 prompts: nothing is missing/)
   assert.ok(quiet.length < 250)
 
@@ -189,8 +193,9 @@ test('a long autonomous run is re-anchored every N tool calls with the task and 
   assert.match(anchor, /R2 \(p1\): src\/b\.js formats totals with dots like 1\.569\.201/)
   assert.match(anchor, /never use semicolons/)
   assert.equal(run('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {}, agent_id: 'sub-1' }), '')
+  assert.equal(run('SessionStart', { source: 'compact' }), '')
   run('PostCompact', { trigger: 'auto', compact_summary: 'Building modules.' })
-  const restored = context(run('SessionStart', { source: 'compact' }))
+  const restored = context(run('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }))
   assert.match(restored, /Listed items:\n- R1 \(p1\): src\/a\.js adds numbers/)
 })
 

@@ -40,8 +40,9 @@ function safeRecurrence(ledger, env) {
 const FALLBACK_AFTER_MS = 60000
 
 function unrestoredCompaction(ledger) {
-  const restoredThrough = ledger.restoredThrough ?? 0
-  return ledger.compactions.length > restoredThrough ? ledger.compactions.at(-1) : null
+  const pending = ledger.pendingRestore
+  const after = Math.max(ledger.restoredThrough ?? 0, pending?.seen ?? 0)
+  return ledger.compactions.length > after ? ledger.compactions.at(-1) : null
 }
 
 function deliverRestore(ledger, projectDir, env, { allowFallback }) {
@@ -87,7 +88,7 @@ function handleLocked(event, input, env, projectDir) {
       if (recorded) {
         recordRequirements(ledger, recorded.entry)
         const n = recorded.entry.n
-        if (shouldSendCard(ledger, n, env)) {
+        if (shouldSendCard(ledger, n, env) || ledger.lastSkip?.prompt === n) {
           card = pinCard(ledger, n, { recurring: safeRecurrence(ledger, env), projectPins: loadProjectPins(projectDir, env) })
           if (card) {
             ledger.lastCard = { prompt: n, signature: pinsSignature(ledger) }
@@ -111,7 +112,7 @@ function handleLocked(event, input, env, projectDir) {
     }
     case 'SessionStart': {
       if (input.source === 'compact') {
-        ledger.pendingRestore = { at: new Date().toISOString() }
+        ledger.pendingRestore = { at: new Date().toISOString(), seen: ledger.compactions.length }
         const restore = deliverRestore(ledger, projectDir, env, { allowFallback: false })
         output = context(event, restore)
         break

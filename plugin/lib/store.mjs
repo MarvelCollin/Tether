@@ -59,7 +59,7 @@ function sleep(ms) {
 
 function writeAtomic(path, text) {
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
-  writeFileSync(tmp, text, 'utf8')
+  writeFileSync(tmp, text, { encoding: 'utf8', mode: 0o600 })
   for (let attempt = 0; ; attempt += 1) {
     try {
       renameSync(tmp, path)
@@ -115,7 +115,9 @@ export function withLock(projectDir, sessionId, env, fn) {
     return fn()
   } finally {
     if (held) {
-      try { rmSync(lock, { recursive: true, force: true }) } catch {}
+      try {
+        if (Number(readFileSync(join(lock, 'pid'), 'utf8')) === process.pid) rmSync(lock, { recursive: true, force: true })
+      } catch {}
     }
   }
 }
@@ -177,7 +179,8 @@ function prune(dir) {
   }
   const ledgers = names
     .filter((name) => name.endsWith('.json') && name !== 'active.json' && name !== 'project-pins.json')
-    .map((name) => ({ name, mtime: statSync(join(dir, name)).mtimeMs }))
+    .map((name) => { try { return { name, mtime: statSync(join(dir, name)).mtimeMs } } catch { return null } })
+    .filter(Boolean)
     .sort((a, b) => b.mtime - a.mtime)
   for (const stale of ledgers.slice(KEEP_LEDGERS)) {
     try { unlinkSync(join(dir, stale.name)) } catch {}

@@ -113,7 +113,7 @@ function callToolLocked(name, args, { projectDir, env, sessionId }) {
   }
   if (args.action === 'supersede') {
     if (!args.id) throw new Error('tether: supersede needs an id')
-    if (/^Rd+$/.test(args.id)) {
+    if (/^R\d+$/.test(args.id)) {
       retireRequirement(ledger, args.id, args.reason)
       saveLedger(ledger, env)
       return `Listed item ${args.id} is retired.`

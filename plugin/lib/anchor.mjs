@@ -20,7 +20,8 @@ export function extractRequirements(prompt) {
   let block = []
   let lead = ''
   const flush = () => {
-    if (block.length && !/\?\s*$/.test(lead)) items.push(...block)
+    const isChoice = /\?\s*$/.test(lead) && /\b(which|prefer|choose|pick|or|better|pilih|mana|atau)\b/i.test(lead)
+    if (block.length && !isChoice) items.push(...block)
     block = []
   }
   for (const line of stripNonAuthored(String(prompt ?? '')).split(/\r?\n/)) {
@@ -66,7 +67,7 @@ export function retireRequirement(ledger, id, reason = '') {
 
 export function taskPrompt(ledger) {
   const substantial = ledger.prompts.filter((entry) => stripNonAuthored(entry.text).trim().length >= TASK_MIN_CHARS)
-  return substantial.at(-1) ?? ledger.prompts.at(-1) ?? null
+  return substantial.at(-1) ?? null
 }
 
 export function anchorEvery(env = process.env) {

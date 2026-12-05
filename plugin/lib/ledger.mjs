@@ -47,9 +47,15 @@ export function recordPrompt(ledger, prompt) {
   if (ledger.prompts.length > MAX_PROMPTS) ledger.prompts = ledger.prompts.slice(-MAX_PROMPTS)
   const newPins = []
   const room = MAX_AUTO_PINS - activePins(ledger).filter((pin) => pin.source === 'auto').length
-  for (const constraint of extractConstraints(entry.text).slice(0, Math.max(0, Math.min(MAX_PINS_PER_PROMPT, room)))) {
+  const found = extractConstraints(entry.text)
+  const allowed = Math.max(0, Math.min(MAX_PINS_PER_PROMPT, room))
+  for (const constraint of found.slice(0, allowed)) {
     const { pin, created } = addPin(ledger, constraint, { source: 'auto', fromPrompt: entry.n })
     if (created) newPins.push(pin)
+  }
+  if (found.length > allowed) {
+    ledger.skippedPins = (ledger.skippedPins ?? 0) + found.length - allowed
+    ledger.lastSkip = { prompt: entry.n, count: found.length - allowed, reason: room <= 0 ? `the limit of ${MAX_AUTO_PINS} automatic pins is reached` : `at most ${MAX_PINS_PER_PROMPT} pins are taken from one prompt` }
   }
   return { entry, newPins }
 }
@@ -80,22 +86,30 @@ export function summaryIndex(summary) {
     return { words: tokens.filter((token) => !isNumber(token)), numbers: new Set(tokens.filter(isNumber)), negated: NEGATION.test(windowText) }
   })
   const all = contentTokens(text)
-  return { sentences, words: [...new Set(all.filter((token) => !isNumber(token)))], numbers: new Set(all.filter(isNumber)) }
+  return { text: normalize(text), sentences, words: [...new Set(all.filter((token) => !isNumber(token)))], numbers: new Set(all.filter(isNumber)) }
+}
+
+function clauseSurvives(clause, index) {
+  const tokens = contentTokens(clause)
+  const numbers = tokens.filter(isNumber)
+  const words = [...new Set(tokens.filter((token) => !isNumber(token) && token.length >= 4))]
+  const negated = NEGATION.test(clause)
+  if (!numbers.length && !words.length) return true
+  return index.sentences.some((sentence) => {
+    if (numbers.some((number) => !sentence.numbers.has(number))) return false
+    if (negated !== sentence.negated) return false
+    if (!words.length) return true
+    return words.filter((word) => hasStem(sentence.words, word)).length / words.length >= 0.6
+  })
 }
 
 export function pinSurvives(pin, summary) {
   const index = summaryIndex(summary)
-  const tokens = contentTokens(pin.text)
-  const numbers = tokens.filter(isNumber)
-  const words = [...new Set(tokens.filter((token) => !isNumber(token) && token.length >= 4))]
-  const negated = NEGATION.test(pin.text)
-  if (!numbers.length && !words.length) return false
-  return index.sentences.some((sentence) => {
-    if (numbers.some((number) => !sentence.numbers.has(number))) return false
-    if (negated && !sentence.negated) return false
-    if (!words.length) return true
-    return words.filter((word) => hasStem(sentence.words, word)).length / words.length >= 0.6
-  })
+  const text = normalize(pin.text).replace(/[.!?]+$/, '')
+  if (text && index.text.includes(text)) return true
+  const clauses = String(pin.text).split(/(?<=[.!?])\s+/).filter((clause) => contentTokens(clause).length)
+  if (!clauses.length) return false
+  return clauses.every((clause) => clauseSurvives(clause, index))
 }
 
 export function promptSurvives(text, summary) {

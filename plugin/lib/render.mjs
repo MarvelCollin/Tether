@@ -8,7 +8,23 @@ export const BUDGET = { card: 1500, precompact: 5000, restore: 9000, promptCap: 
 
 function clip(text, max) {
   const flat = String(text).replace(/\s+/g, ' ').trim()
-  return flat.length > max ? `${flat.slice(0, Math.max(0, max - 1))}…` : flat
+  if (flat.length <= max) return flat
+  const cut = flat.slice(0, Math.max(0, max - 1))
+  const space = cut.lastIndexOf(' ')
+  return `${space > max * 0.6 ? cut.slice(0, space) : cut}…`
+}
+
+export function fullPinLines(pins, budget) {
+  const kept = []
+  let used = 0
+  for (const pin of [...pins].reverse()) {
+    const line = `- ${pin.id} (p${pin.fromPrompt ?? '?'}${pin.source === 'agent' ? ', agent' : ''}): ${pin.text}`
+    if (used + line.length + 1 > budget) break
+    kept.unshift(line)
+    used += line.length + 1
+  }
+  const hidden = pins.length - kept.length
+  return hidden ? [`- ${hidden} older pin${hidden === 1 ? '' : 's'} not listed for space, see tether_pin list`, ...kept] : kept
 }
 
 function displayPath(path, projectDir) {
@@ -66,6 +82,8 @@ export function pinCard(ledger, promptNumber, { recurring = {}, projectPins = []
     const room = BUDGET.card - parts.join('\n').length - footer.length - 2
     parts.push(...pinLines(pins, Math.max(200, room), recurring))
   }
+  const skip = ledger.lastSkip?.prompt === promptNumber ? ledger.lastSkip : null
+  if (skip) parts.push(`${skip.count} more rule-like sentence${skip.count === 1 ? '' : 's'} in this prompt were not pinned because ${skip.reason}. tether_pin add pins one; tether_pin supersede retires an old one.`)
   parts.push(footer)
   return parts.join('\n')
 }
@@ -80,7 +98,7 @@ export function precompactInstructions(ledger) {
   const requirements = requirementLines(ledger, BUDGET.requirements)
   if (!pins.length && !requirements.length) return 'Keep exact numbers, names, file paths and rules that the user gave, word for word.'
   const parts = ['Carry the following into the summary word for word, each with its id, because later work depends on them. Also keep exact numbers, names and file paths that the user gave.']
-  if (pins.length) parts.push('User constraints:', ...pinLines(pins, 2500))
+  if (pins.length) parts.push('User constraints:', ...fullPinLines(pins, 3000))
   if (requirements.length) parts.push('Items the user listed:', ...requirements)
   const text = parts.join('\n')
   return text.length > BUDGET.precompact ? `${text.slice(0, BUDGET.precompact - 1)}…` : text
@@ -146,7 +164,7 @@ function adaptiveRestore(ledger, compaction, projectPins) {
     return parts.join('\n')
   }
   parts.unshift(`Tether ${label} checked the compaction summary against the user's ${counts}. These were missing from the summary and are restored here in the user's words:`)
-  if (lostPins.length) parts.push('Constraints:', ...pinLines(lostPins, 2500))
+  if (lostPins.length) parts.push('Constraints:', ...fullPinLines(lostPins, 3000))
   if (lostRequirements.length) parts.push('Listed items:', ...lostRequirements.map((requirement) => `- ${requirement.id} (p${requirement.fromPrompt}): ${requirement.text}`))
   if (lostPrompts.length) {
     const used = parts.join('\n').length
@@ -162,7 +180,7 @@ function fullRestore(ledger, projectPins, compaction) {
   const pins = activePins(ledger)
   const parts = [`Tether ledger ${ledgerLabel(ledger)}, restored after context compaction. The summary can be lossy; the user's own words below are the record.`]
   if (projectPins.length) parts.push('Constraints the user made permanent for this project:', ...projectPinLines(projectPins))
-  if (pins.length) parts.push('Constraints the user stated in this session, still in force:', ...pinLines(pins, 2500))
+  if (pins.length) parts.push('Constraints the user stated in this session, still in force:', ...fullPinLines(pins, 3000))
   const requirements = requirementLines(ledger, BUDGET.requirements)
   if (requirements.length) parts.push('Items the user listed:', ...requirements)
   if (compaction?.dropped.length) parts.push(`The compaction summary did not carry: ${compaction.dropped.join(', ')}.`)
