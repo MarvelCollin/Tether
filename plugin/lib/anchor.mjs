@@ -32,8 +32,10 @@ export function recordRequirements(ledger, entry) {
 }
 
 export function taskPrompt(ledger) {
-  const substantial = ledger.prompts.filter((entry) => entry.text.length >= TASK_MIN_CHARS)
-  return substantial.at(-1) ?? ledger.prompts.at(-1) ?? null
+  const withItems = (ledger.requirements ?? []).at(-1)?.fromPrompt
+  const listed = withItems ? ledger.prompts.find((entry) => entry.n === withItems) : null
+  if (listed) return listed
+  return ledger.prompts.find((entry) => stripNonAuthored(entry.text).trim().length >= TASK_MIN_CHARS) ?? ledger.prompts[0] ?? null
 }
 
 export function anchorEvery(env = process.env) {

@@ -19,23 +19,21 @@ function displayPath(path, projectDir) {
 
 export function pinLines(pins, budget, recurring = {}) {
   if (!pins.length) return []
-  const perPin = Math.max(60, Math.floor(budget / pins.length) - 16)
-  const lines = []
+  const reserve = 80
+  const perPin = Math.max(60, Math.floor((budget - reserve) / pins.length) - 16)
+  const kept = []
   let used = 0
-  for (const pin of pins) {
+  for (const pin of [...pins].reverse()) {
     const notes = [`p${pin.fromPrompt ?? '?'}`]
     if (pin.source === 'agent') notes.push('agent')
     if (recurring[pin.id]) notes.push(`also in ${recurring[pin.id]} earlier session${recurring[pin.id] === 1 ? '' : 's'}`)
     const line = `- ${pin.id} (${notes.join(', ')}): ${clip(pin.text, perPin)}`
-    if (used + line.length + 1 > budget) {
-      const rest = pins.slice(lines.length).map((left) => left.id).join(', ')
-      lines.push(`- ${rest}: not shown for space, see tether_pin list`)
-      break
-    }
-    lines.push(line)
+    if (used + line.length + 1 > budget - reserve) break
+    kept.unshift(line)
     used += line.length + 1
   }
-  return lines
+  const hidden = pins.length - kept.length
+  return hidden ? [`- ${hidden} older pin${hidden === 1 ? '' : 's'} (${pins[0].id} to ${pins[hidden - 1].id}) not shown for space, see tether_pin list`, ...kept] : kept
 }
 
 function projectPinLines(projectPins) {
@@ -114,14 +112,14 @@ function ranges(numbers) {
 }
 
 export function restoreMode(env = process.env) {
-  return String(env.TETHER_RESTORE ?? '').toLowerCase() === 'full' ? 'full' : 'adaptive'
+  const value = String(env.TETHER_RESTORE ?? '').toLowerCase()
+  return value === 'full' || value === 'off' ? value : 'adaptive'
 }
 
-export function restoreBlock(ledger, { projectPins = [], mode = 'adaptive' } = {}) {
+export function restoreBlock(ledger, { projectPins = [], mode = 'adaptive', compaction = lastCompaction(ledger) } = {}) {
   if (!ledger.prompts.length && !ledger.pins.length) return ''
-  const compaction = lastCompaction(ledger)
   if (mode === 'adaptive' && compaction?.measured) return adaptiveRestore(ledger, compaction, projectPins)
-  return fullRestore(ledger, projectPins)
+  return fullRestore(ledger, projectPins, compaction)
 }
 
 function adaptiveRestore(ledger, compaction, projectPins) {
@@ -149,14 +147,13 @@ function adaptiveRestore(ledger, compaction, projectPins) {
   return text.length > BUDGET.restore ? `${text.slice(0, BUDGET.restore - 1)}…` : text
 }
 
-function fullRestore(ledger, projectPins) {
+function fullRestore(ledger, projectPins, compaction) {
   const pins = activePins(ledger)
   const parts = [`Tether ledger ${ledgerLabel(ledger)}, restored after context compaction. The summary can be lossy; the user's own words below are the record.`]
   if (projectPins.length) parts.push('Constraints the user made permanent for this project:', ...projectPinLines(projectPins))
   if (pins.length) parts.push('Constraints the user stated in this session, still in force:', ...pinLines(pins, 2500))
   const requirements = requirementLines(ledger, BUDGET.requirements)
   if (requirements.length) parts.push('Items the user listed:', ...requirements)
-  const compaction = lastCompaction(ledger)
   if (compaction?.dropped.length) parts.push(`The compaction summary did not carry: ${compaction.dropped.join(', ')}.`)
   const { edited, lastTest } = workingState(ledger)
   if (edited.length) {

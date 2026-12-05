@@ -11,7 +11,9 @@ const repo = resolve(here, '..')
 export const ARMS = {
   A: { plugin: false, env: {} },
   B: { plugin: true, env: {} },
-  C: { plugin: true, env: { TETHER_CARD: 'always' } }
+  C: { plugin: true, env: { TETHER_CARD: 'always' } },
+  D: { plugin: true, env: { TETHER_RESTORE: 'off', TETHER_TOOLS: 'off', TETHER_ANCHOR: 'off', TETHER_CARD: 'off' } },
+  E: { plugin: true, env: { TETHER_PRECOMPACT: 'off' } }
 }
 
 const { values } = parseArgs({

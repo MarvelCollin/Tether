@@ -1,6 +1,9 @@
-import { extractConstraints, isUserTyped, MAX_PIN_CHARS } from './prompts.mjs'
+import { extractConstraints, typedText, replacedValues, MAX_PIN_CHARS } from './prompts.mjs'
+import { redact } from './redact.mjs'
 
-export const MAX_PROMPT_CHARS = 50000
+export const MAX_PROMPT_CHARS = 20000
+export const MAX_PROMPTS = 300
+export const MAX_AUTO_PINS = 40
 
 const now = () => new Date().toISOString()
 
@@ -33,27 +36,64 @@ export function supersedePin(ledger, id, { by = null, reason = '' } = {}) {
   return pin
 }
 
-export function recordPrompt(ledger, prompt) {
-  if (!isUserTyped(prompt)) return null
-  const entry = { n: ledger.prompts.length + 1, at: now(), text: prompt.slice(0, MAX_PROMPT_CHARS) }
-  ledger.prompts.push(entry)
-  const newPins = []
-  for (const constraint of extractConstraints(prompt)) {
-    const { pin, created } = addPin(ledger, constraint, { source: 'auto', fromPrompt: entry.n })
-    if (created) newPins.push(pin)
+function supersedeReplaced(ledger, pin) {
+  const replaced = replacedValues(pin.text).map((value) => value.toLowerCase())
+  if (!replaced.length) return []
+  const retired = []
+  for (const old of activePins(ledger)) {
+    if (old.id === pin.id) continue
+    const text = old.text.toLowerCase()
+    if (replaced.some((value) => text.includes(value))) {
+      supersedePin(ledger, old.id, { by: pin.id, reason: `prompt ${pin.fromPrompt} says "instead of" ${replaced.join(', ')}` })
+      retired.push(old.id)
+    }
   }
-  return { entry, newPins }
+  return retired
+}
+
+function capAutoPins(ledger) {
+  const auto = activePins(ledger).filter((pin) => pin.source === 'auto')
+  for (const old of auto.slice(0, Math.max(0, auto.length - MAX_AUTO_PINS))) {
+    supersedePin(ledger, old.id, { reason: `more than ${MAX_AUTO_PINS} automatic pins; the oldest is retired` })
+  }
+}
+
+export function recordPrompt(ledger, prompt) {
+  const typed = typedText(prompt)
+  if (typed === null) return null
+  ledger.promptCount = (ledger.promptCount ?? ledger.prompts.length) + 1
+  const entry = { n: ledger.promptCount, at: now(), text: redact(typed).slice(0, MAX_PROMPT_CHARS) }
+  ledger.prompts.push(entry)
+  if (ledger.prompts.length > MAX_PROMPTS) ledger.prompts = ledger.prompts.slice(-MAX_PROMPTS)
+  const newPins = []
+  const superseded = []
+  for (const constraint of extractConstraints(entry.text)) {
+    const { pin, created } = addPin(ledger, constraint, { source: 'auto', fromPrompt: entry.n })
+    if (!created) continue
+    newPins.push(pin)
+    superseded.push(...supersedeReplaced(ledger, pin))
+  }
+  capAutoPins(ledger)
+  return { entry, newPins, superseded }
 }
 
 function contentTokens(text) {
   return normalize(text).match(/[\p{L}\p{N}][\p{L}\p{N}.,%_-]*[\p{L}\p{N}%]|[\p{N}]/gu) ?? []
 }
 
+const NEGATION = /\b(never|not|no|don't|do not|must not|mustn't|without|avoid|jangan|tidak|bukan|tanpa)\b/i
+
+function containsNumber(haystack, number) {
+  const escaped = number.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?<![\\p{N}.,])${escaped}(?![\\p{N}]|[.,]\\p{N})`, 'u').test(haystack)
+}
+
 export function pinSurvives(pin, summary) {
   const haystack = normalize(summary)
   const tokens = contentTokens(pin.text)
   const numbers = tokens.filter((token) => /\d/.test(token))
-  if (numbers.some((number) => !haystack.includes(number))) return false
+  if (numbers.some((number) => !containsNumber(haystack, number))) return false
+  if (NEGATION.test(pin.text) && !NEGATION.test(haystack)) return false
   const words = tokens.filter((token) => !/\d/.test(token) && token.length >= 4)
   if (!words.length) return numbers.length > 0
   const present = words.filter((word) => haystack.includes(word)).length
@@ -65,7 +105,7 @@ export function promptSurvives(text, summary) {
   const tokens = [...new Set(contentTokens(text))]
   const numbers = tokens.filter((token) => /\d/.test(token))
   const words = tokens.filter((token) => !/\d/.test(token) && token.length >= 5)
-  const numberShare = numbers.length ? numbers.filter((number) => haystack.includes(number)).length / numbers.length : 1
+  const numberShare = numbers.length ? numbers.filter((number) => containsNumber(haystack, number)).length / numbers.length : 1
   const wordShare = words.length ? words.filter((word) => haystack.includes(word)).length / words.length : 1
   return numberShare >= 0.9 && wordShare >= 0.5
 }
@@ -78,7 +118,7 @@ export function recordCompaction(ledger, { trigger, summary }) {
   for (const pin of pins) (pinSurvives(pin, text) ? kept : dropped).push(pin.id)
   const droppedRequirements = (ledger.requirements ?? []).filter((requirement) => !pinSurvives(requirement, text)).map((requirement) => requirement.id)
   const droppedPrompts = ledger.prompts.filter((entry) => !promptSurvives(entry.text, text)).map((entry) => entry.n)
-  const record = { at: now(), trigger: trigger ?? 'unknown', afterPrompt: ledger.prompts.length, summaryChars: text.length, measured: Boolean(text), kept, dropped, droppedRequirements, droppedPrompts }
+  const record = { at: now(), trigger: trigger ?? 'unknown', afterPrompt: ledger.promptCount ?? ledger.prompts.length, summaryChars: text.length, measured: Boolean(text), kept, dropped, droppedRequirements, droppedPrompts }
   ledger.compactions.push(record)
   return record
 }

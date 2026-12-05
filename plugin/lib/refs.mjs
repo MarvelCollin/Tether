@@ -9,7 +9,7 @@ const EXTENSIONLESS = new Set(['Makefile', 'Dockerfile', 'Procfile', 'Gemfile', 
 const INTENT_WORDS = /\b(create|creating|can add|could create|can create|if you want|would you like|i can|will add|would add|could add|should add|you can add|new file|add a|adding|rename|renamed|delete|deleted|remove|removed|moved|move|generate|generated later|buat|bikin|tambahkan|akan|hapus|dihapus|pindahkan)\b/i
 const ABSENCE_WORDS = /(\bmissing\b|not (?:built|written|created|implemented) yet|hasn't been (?:written|created)|does ?n[o']t exist|does not exist|doesn't exist|don't exist|do not exist|not exist|no longer exists|is missing|are missing|missing file|no such file|not found|isn't there|is not there|tidak ada|belum ada|gak ada|ga ada|nggak ada)/i
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'coverage', '.next', '.venv', 'venv', '__pycache__', 'target', 'vendor'])
-const MAX_WALK = 20000
+const MAX_WALK = 5000
 
 function lineOf(text, index) {
   const start = text.lastIndexOf('\n', index) + 1

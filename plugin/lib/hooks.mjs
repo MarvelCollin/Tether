@@ -1,4 +1,4 @@
-import { loadLedger, saveLedger, ledgerLabel } from './store.mjs'
+import { loadLedger, saveLedger, ledgerLabel, withLock } from './store.mjs'
 import { activePins, recordPrompt, recordCompaction, recordToolUse, recordCheck, recordInjection } from './ledger.mjs'
 import { pinCard, pinLines, pinsSignature, precompactInstructions, restoreBlock, restoreMode, refNudge, projectPinsBlock } from './render.mjs'
 import { recordRequirements, countStep, markAnchored, anchorBlock } from './anchor.mjs'
@@ -37,28 +37,69 @@ function safeRecurrence(ledger, env) {
   try { return recurrence(ledger, env) } catch { return {} }
 }
 
+const RESTORE_MATCH_MS = 120000
+
+function latestCompactionSince(ledger, since) {
+  const record = ledger.compactions.at(-1)
+  if (!record) return null
+  return Date.parse(record.at) >= since - RESTORE_MATCH_MS ? record : null
+}
+
+function deliverRestore(ledger, projectDir, env, { allowFallback }) {
+  const pending = ledger.pendingRestore
+  if (!pending) return ''
+  if (restoreMode(env) === 'off') {
+    ledger.pendingRestore = null
+    markAnchored(ledger)
+    return ''
+  }
+  const since = Date.parse(pending.at)
+  const record = latestCompactionSince(ledger, since)
+  if (!record && !allowFallback) return ''
+  const mode = record ? restoreMode(env) : 'full'
+  const block = restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env), mode, compaction: record })
+  ledger.pendingRestore = null
+  ledger.lastRestoreAt = new Date().toISOString()
+  markAnchored(ledger)
+  if (block) recordInjection(ledger, record ? 'restore' : 'restore-fallback', block)
+  return block
+}
+
+function joinBlocks(...blocks) {
+  return blocks.filter(Boolean).join('\n\n')
+}
+
 export function handle(event, input, env = process.env) {
   const projectDir = projectDirOf(input, env)
+  return withLock(projectDir, input.session_id, env, () => handleLocked(event, input, env, projectDir))
+}
+
+function handleLocked(event, input, env, projectDir) {
   const ledger = loadLedger(projectDir, input.session_id, env)
   let output = null
 
   switch (event) {
     case 'UserPromptSubmit': {
+      const restore = deliverRestore(ledger, projectDir, env, { allowFallback: true })
       const recorded = recordPrompt(ledger, input.prompt)
-      if (!recorded) return null
-      recordRequirements(ledger, recorded.entry)
-      const n = recorded.entry.n
-      if (shouldSendCard(ledger, n, env)) {
-        const card = pinCard(ledger, n, { recurring: safeRecurrence(ledger, env), projectPins: loadProjectPins(projectDir, env) })
-        if (card) {
-          output = context(event, card)
-          ledger.lastCard = { prompt: n, signature: pinsSignature(ledger) }
-          recordInjection(ledger, 'card', card)
+      if (!recorded && !restore) return null
+      let card = ''
+      if (recorded) {
+        recordRequirements(ledger, recorded.entry)
+        const n = recorded.entry.n
+        if (shouldSendCard(ledger, n, env)) {
+          card = pinCard(ledger, n, { recurring: safeRecurrence(ledger, env), projectPins: loadProjectPins(projectDir, env) })
+          if (card) {
+            ledger.lastCard = { prompt: n, signature: pinsSignature(ledger) }
+            recordInjection(ledger, 'card', card)
+          }
         }
       }
+      output = context(event, joinBlocks(restore, card))
       break
     }
     case 'PreCompact': {
+      if (String(env.TETHER_PRECOMPACT ?? '').toLowerCase() === 'off') return null
       const instructions = precompactInstructions(ledger)
       recordInjection(ledger, 'precompact', instructions)
       saveLedger(ledger, env)
@@ -70,12 +111,9 @@ export function handle(event, input, env = process.env) {
     }
     case 'SessionStart': {
       if (input.source === 'compact') {
-        const block = restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env), mode: restoreMode(env) })
-        markAnchored(ledger)
-        if (block) {
-          output = context(event, block)
-          recordInjection(ledger, 'restore', block)
-        }
+        ledger.pendingRestore = { at: new Date().toISOString() }
+        const restore = deliverRestore(ledger, projectDir, env, { allowFallback: false })
+        output = context(event, restore)
         break
       }
       if (input.source === 'startup' || input.source === 'clear') {
@@ -95,14 +133,17 @@ export function handle(event, input, env = process.env) {
         failed: event === 'PostToolUseFailure',
         error: input.error
       })
-      if (!input.agent_id && countStep(ledger, env)) {
-        const block = anchorBlock(ledger, { pinLines: (budget) => pinLines(activePins(ledger), budget), label: ledgerLabel(ledger) })
+      if (input.agent_id) break
+      const restore = deliverRestore(ledger, projectDir, env, { allowFallback: true })
+      let anchor = ''
+      if (!restore && countStep(ledger, env)) {
+        anchor = anchorBlock(ledger, { pinLines: (budget) => pinLines(activePins(ledger), budget), label: ledgerLabel(ledger) })
         markAnchored(ledger)
-        if (block) {
-          output = context(event, block)
-          recordInjection(ledger, 'anchor', block)
-        }
+        if (anchor) recordInjection(ledger, 'anchor', anchor)
+      } else if (restore) {
+        ledger.steps = (ledger.steps ?? 0) + 1
       }
+      output = context(event, joinBlocks(restore, anchor))
       break
     }
     case 'Stop': {

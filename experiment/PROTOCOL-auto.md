@@ -52,3 +52,20 @@ Same as `PROTOCOL.md` section 6. Runs: 6 per arm, after one calibration run per 
 3. Calibration on `shop-auto-long` (one run per arm, Haiku): both arms 19 of 19 hidden tests and 14 of 14 recall items; 5 auto-compactions in each; Tether's loss check found every constraint in all 5 summaries. Arm B cost $0.127 against $0.106 for A (+19%), mostly from re-injecting the full restore block (32,463 characters over 5 compactions) after summaries that had lost nothing. The plugin therefore gained an adaptive restore before measured runs: after each compaction Tether compares constraints, listed items and prompts with the summary and re-injects only what is missing, or one line when nothing is. Measured runs use this default; `TETHER_RESTORE=full` keeps the old behavior.
 
 **2026-12-05, after measured runs, grading only.** Two analyses were added and are reported next to the pre-registered one, never instead of it: (1) a lenient hidden-test run that accepts a `checkoutTotal` returning an object with a numeric `total`, because the task prompt did not say it returns a number and two baseline runs returned the correct total inside an object; (2) a hand classification of why each failing run failed (`RESULTS.md`). The file-reference checker gained two absence patterns ("missing", "not built yet") found while checking every flagged reference by hand; regrading with it changes the reference counts only.
+
+## 8. Replication with ablations (`m3`), written before its runs
+
+An independent audit of the plugin and of `m2` found that Claude Code fires `SessionStart` with source `compact` before `PostCompact`, so the adaptive restore in `m2` always read the previous compaction's record: the first restore of every `m2` Tether run was a full restore, and later ones were judged against an older summary. `RESULTS.md` described a mechanism that did not run as described. The plugin now holds the restore until `PostCompact` has measured the new summary and delivers it with the next tool result or prompt, falling back to a full restore when no measurement arrives. The audit also found lost writes under parallel hooks, pasted text pinned as rules, and an ambiguity in the task prompt. `m2` stays published as run, with this note.
+
+`m3` measures the fixed plugin and separates its mechanisms. All arms Haiku 5.5, auto-compact window 100k, 6 runs each:
+
+| Arm | Scenario | Tether parts on |
+|---|---|---|
+| A | `shop-auto-long` | none (no plugin) |
+| B | `shop-auto-long` | all, defaults |
+| D | `shop-auto-long` | compaction instructions only (`TETHER_RESTORE=off`, `TETHER_TOOLS=off`, `TETHER_ANCHOR=off`, `TETHER_CARD=off`) |
+| E | `shop-auto-long` | everything except compaction instructions (`TETHER_PRECOMPACT=off`) |
+| A | `shop-auto-prose` | none |
+| B | `shop-auto-prose` | all, defaults |
+
+`shop-auto-prose` states the same rules, facts and 14 steps as paragraphs, so Tether extracts no listed items from it. Grading as in `m2`, strict and lenient both reported. Hypotheses: B beats A on runs passing all hidden tests in both scenarios (replication); D alone accounts for most of B's effect if the compaction instructions are the mechanism, E alone if the restore and recall are. Pooled with `m2` arm A where conditions match (same scenario, model, Claude Code version), reported separately as well.

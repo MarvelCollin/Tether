@@ -1,9 +1,11 @@
-import { readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync, existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { projectDirOf } from './store.mjs'
 
 export const RECURRING_AT = 2
+const RECENT_SESSIONS = 20
+const MAX_LEDGER_BYTES = 2_000_000
 export const SIMILAR_AT = 0.6
 const STOPWORDS = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'your', 'you', 'are', 'any', 'all', 'yang', 'dan', 'untuk', 'dengan', 'atau', 'itu', 'ini', 'di', 'ke', 'dari'])
 
@@ -31,7 +33,11 @@ function otherLedgers(projectDir, sessionId, env) {
   try { names = readdirSync(dir) } catch { return [] }
   return names
     .filter((name) => name.endsWith('.json') && name !== 'active.json' && name !== 'project-pins.json' && !name.startsWith(sessionId))
-    .map((name) => { try { return JSON.parse(readFileSync(join(dir, name), 'utf8')) } catch { return null } })
+    .map((name) => { try { const stats = statSync(join(dir, name)); return { name, mtime: stats.mtimeMs, size: stats.size } } catch { return null } })
+    .filter((entry) => entry && entry.size <= MAX_LEDGER_BYTES)
+    .sort((a, b) => b.mtime - a.mtime)
+    .slice(0, RECENT_SESSIONS)
+    .map((entry) => { try { return JSON.parse(readFileSync(join(dir, entry.name), 'utf8')) } catch { return null } })
     .filter((ledger) => ledger?.pins)
 }
 

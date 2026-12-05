@@ -3,6 +3,8 @@ import { activePins, addPin, supersedePin } from './ledger.mjs'
 import { loadProjectPins, promote, demote } from './recurrence.mjs'
 import { readdirSync } from 'node:fs'
 
+const MAX_RECALL_CHARS = 20000
+
 const LEDGER_ARG = {
   type: 'string',
   description: 'Ledger id shown in Tether context blocks (first 8 characters of the session id). Omit to use the most recently active session in this project.'
@@ -69,7 +71,8 @@ function recall(ledger, { numbers, query, limit = 10 }) {
   const shown = prompts.slice(-Math.min(Math.max(limit, 1), 50))
   if (!shown.length) return `Ledger ${ledgerLabel(ledger)} has ${ledger.prompts.length} prompts; none matched.`
   const header = `Ledger ${ledgerLabel(ledger)}: ${shown.length} of ${ledger.prompts.length} prompts, verbatim.`
-  return [header, ...shown.map((entry) => `[prompt ${entry.n}, ${entry.at}]\n${entry.text}`)].join('\n\n')
+  const body = [header, ...shown.map((entry) => `[prompt ${entry.n}, ${entry.at}]\n${entry.text}`)].join('\n\n')
+  return body.length > MAX_RECALL_CHARS ? `${body.slice(0, MAX_RECALL_CHARS)}\n… [cut at ${MAX_RECALL_CHARS} characters; ask for fewer prompts with numbers or query]` : body
 }
 
 function listPins(ledger, env) {
@@ -96,7 +99,7 @@ export function callTool(name, args = {}, { projectDir, env = process.env } = {}
     return `${args.id} is no longer permanent. Permanent pins left: ${remaining.map((pin) => pin.id).join(', ') || 'none'}.`
   }
   if (args.action === 'add') {
-    const fromPrompt = Number.isInteger(args.fromPrompt) && args.fromPrompt <= ledger.prompts.length ? args.fromPrompt : null
+    const fromPrompt = Number.isInteger(args.fromPrompt) && args.fromPrompt <= (ledger.promptCount ?? ledger.prompts.length) ? args.fromPrompt : null
     const { pin, created } = addPin(ledger, args.text, { source: 'agent', fromPrompt })
     if (created) saveLedger(ledger, env)
     return created ? `Added ${pin.id}: ${pin.text}` : `Already pinned as ${pin.id}.`

@@ -4,6 +4,7 @@ import { TOOLS, callTool } from '../lib/tools.mjs'
 const SERVER_INFO = { name: 'tether', version: '0.1.0' }
 const DEFAULT_PROTOCOL = '2025-06-18'
 const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd()
+const toolsOff = String(process.env.TETHER_TOOLS ?? '').toLowerCase() === 'off'
 
 function send(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`)
@@ -30,8 +31,9 @@ function dispatch(request) {
     case 'ping':
       return reply(id, {})
     case 'tools/list':
-      return reply(id, { tools: TOOLS })
+      return reply(id, { tools: toolsOff ? [] : TOOLS })
     case 'tools/call': {
+      if (toolsOff) return reply(id, { content: [{ type: 'text', text: 'tether: tools are turned off' }], isError: true })
       try {
         const text = callTool(params?.name, params?.arguments ?? {}, { projectDir })
         return reply(id, { content: [{ type: 'text', text }] })
