@@ -38,6 +38,12 @@ function safeRecurrence(ledger, env) {
 }
 
 const FALLBACK_AFTER_MS = 60000
+const DEFAULT_THRASH_STEPS = 8
+
+function thrashSteps(env) {
+  const parsed = Number.parseInt(String(env.TETHER_THRASH_STEPS ?? ''), 10)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_THRASH_STEPS
+}
 
 function unrestoredCompaction(ledger) {
   const pending = ledger.pendingRestore
@@ -57,7 +63,12 @@ function deliverRestore(ledger, projectDir, env, { allowFallback }) {
   }
   if (!record && !(allowFallback && Date.now() - Date.parse(pending.at) > FALLBACK_AFTER_MS)) return ''
   const mode = record ? restoreMode(env) : 'full'
-  const block = restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env), mode, compaction: record })
+  const previous = record ? ledger.compactions.at(-2) : null
+  const gap = previous ? (record.steps ?? 0) - (previous.steps ?? 0) : Infinity
+  const crowded = record && gap < thrashSteps(env)
+  const block = crowded
+    ? `Tether ${ledgerLabel(ledger)}: this compaction came ${gap} tool call${gap === 1 ? '' : 's'} after the previous one, so Tether did not re-inject the user's words to leave room in context. They are readable with tether_recall; read large files in parts.`
+    : restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env), mode, compaction: record })
   if (record) ledger.restoredThrough = ledger.compactions.length
   ledger.pendingRestore = null
   ledger.lastRestoreAt = new Date().toISOString()

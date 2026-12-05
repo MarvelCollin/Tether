@@ -20,7 +20,7 @@ before(() => {
   home = mkdtempSync(join(tmpdir(), 'tether-audit-home-'))
   project = mkdtempSync(join(tmpdir(), 'tether-audit-project-'))
   mkdirSync(join(project, 'src'))
-  env = { ...process.env, TETHER_HOME: home, CLAUDE_PROJECT_DIR: project }
+  env = { ...process.env, TETHER_HOME: home, CLAUDE_PROJECT_DIR: project, TETHER_THRASH_STEPS: '0' }
 })
 
 after(() => {
@@ -247,4 +247,18 @@ test('diagnostic and log sentences are not pinned', () => {
     assert.deepEqual(extractConstraints(text), [], text)
   }
   assert.deepEqual(extractConstraints('I want you to never touch legacy/.'), ['I want you to never touch legacy/.'])
+})
+
+test('a compaction that follows the previous one within a few tool calls gets a one-line note instead of a restore', () => {
+  const session = 'thrash-01'
+  hook('UserPromptSubmit', { prompt: 'Never use semicolons. Tax is 11%.' }, session, { TETHER_THRASH_STEPS: '8' })
+  hook('SessionStart', { source: 'compact' }, session, { TETHER_THRASH_STEPS: '8' })
+  hook('PostCompact', { trigger: 'auto', compact_summary: 'Writing code.' }, session, { TETHER_THRASH_STEPS: '8' })
+  assert.match(hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, { TETHER_THRASH_STEPS: '8' }), /These were missing from the summary/)
+  hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, { TETHER_THRASH_STEPS: '8' })
+  hook('SessionStart', { source: 'compact' }, session, { TETHER_THRASH_STEPS: '8' })
+  hook('PostCompact', { trigger: 'auto', compact_summary: 'Writing code.' }, session, { TETHER_THRASH_STEPS: '8' })
+  const crowded = hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, { TETHER_THRASH_STEPS: '8' })
+  assert.match(crowded, /came 2 tool calls after the previous one, so Tether did not re-inject/)
+  assert.ok(crowded.length < 300)
 })

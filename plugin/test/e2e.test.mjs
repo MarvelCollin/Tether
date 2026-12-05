@@ -33,7 +33,7 @@ before(() => {
   project = mkdtempSync(join(tmpdir(), 'tether-project-'))
   mkdirSync(join(project, 'src'))
   writeFileSync(join(project, 'src', 'cart.js'), 'export const a = 1\n')
-  env = { ...process.env, TETHER_HOME: home, CLAUDE_PROJECT_DIR: project }
+  env = { ...process.env, TETHER_HOME: home, CLAUDE_PROJECT_DIR: project, TETHER_THRASH_STEPS: '0' }
 })
 
 after(() => {

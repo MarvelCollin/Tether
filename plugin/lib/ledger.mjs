@@ -131,7 +131,7 @@ export function recordCompaction(ledger, { trigger, summary }) {
   for (const pin of pins) (pinSurvives(pin, index) ? kept : dropped).push(pin.id)
   const droppedRequirements = activeRequirements(ledger).filter((requirement) => !pinSurvives(requirement, index)).map((requirement) => requirement.id)
   const droppedPrompts = ledger.prompts.filter((entry) => !promptSurvives(entry.text, index)).map((entry) => entry.n)
-  const record = { at: now(), trigger: trigger ?? 'unknown', afterPrompt: ledger.promptCount ?? ledger.prompts.length, summaryChars: text.length, measured: Boolean(text), kept, dropped, droppedRequirements, droppedPrompts }
+  const record = { at: now(), trigger: trigger ?? 'unknown', afterPrompt: ledger.promptCount ?? ledger.prompts.length, summaryChars: text.length, measured: Boolean(text), kept, dropped, droppedRequirements, droppedPrompts, steps: ledger.steps ?? 0 }
   ledger.compactions.push(record)
   return record
 }
