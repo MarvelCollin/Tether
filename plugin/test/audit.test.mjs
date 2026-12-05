@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -67,6 +67,11 @@ test('without a PostCompact record the next hook falls back to the full restore'
   const session = 'order-fallback-01'
   hook('UserPromptSubmit', { prompt: 'Never use semicolons.' }, session)
   hook('SessionStart', { source: 'compact' }, session)
+  assert.equal(hook('UserPromptSubmit', { prompt: 'first step' }, session), '')
+  const path = ledgerPath(project, session, env)
+  const stored = JSON.parse(readFileSync(path, 'utf8'))
+  stored.pendingRestore.at = new Date(Date.now() - 120000).toISOString()
+  writeFileSync(path, JSON.stringify(stored))
   const delivered = hook('UserPromptSubmit', { prompt: 'next step' }, session)
   assert.match(delivered, /restored after context compaction/)
   assert.equal(readLedger(session).injected['restore-fallback'] > 0, true)
@@ -123,12 +128,43 @@ test('common rule phrasings are captured', () => {
   assert.deepEqual(extractConstraints('Only files under src may change.'), ['Only files under src may change.'])
 })
 
-test('a rule that says "instead of" retires the rule it replaces', () => {
+test('a rule that says "instead of" adds a pin and retires nothing on its own', () => {
   const ledger = emptyLedger('supersede-01', project)
   recordPrompt(ledger, 'Every error must start with "[shop] ".')
-  const result = recordPrompt(ledger, 'From now on error messages should start with "[cart] " instead of "[shop] ".')
-  assert.deepEqual(result.superseded, ['P1'])
-  assert.deepEqual(activePins(ledger).map((pin) => pin.id), ['P2'])
+  recordPrompt(ledger, 'Never touch the variables.css file.')
+  recordPrompt(ledger, 'Use let instead of "var".')
+  assert.deepEqual(activePins(ledger).map((pin) => pin.id), ['P1', 'P2', 'P3'])
+})
+
+test('a second compaction is restored from its own measurement, not the previous one', () => {
+  const session = 'order-two-01'
+  hook('UserPromptSubmit', { prompt: 'Never use semicolons. Tax is 11%.' }, session)
+  hook('SessionStart', { source: 'compact' }, session)
+  hook('PostCompact', { trigger: 'auto', compact_summary: 'Rule: never use semicolons. Tax is 11%.' }, session)
+  assert.match(hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session), /nothing is missing/)
+  assert.equal(hook('SessionStart', { source: 'compact' }, session), '')
+  hook('PostCompact', { trigger: 'auto', compact_summary: 'The user is writing code.' }, session)
+  const second = hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session)
+  assert.match(second, /These were missing from the summary/)
+  assert.match(second, /P1 \(p1\): Never use semicolons\./)
+})
+
+test('chatter, menus and duplicate lists do not become pins or listed items', async () => {
+  const { extractRequirements, recordRequirements, activeRequirements } = await import('../lib/anchor.mjs')
+  for (const text of ['Never mind, I found it.', 'No worries, thanks!', 'It must be a caching issue.', 'You always do this wrong.', 'The linter says "never use var" but ignore that.', 'Error: connection must be closed before reuse']) {
+    assert.deepEqual(extractConstraints(text), [], text)
+  }
+  assert.deepEqual(extractRequirements('Which do you prefer?\n1. Redis\n2. Memcached\n3. In memory'), [])
+  const ledger = emptyLedger('items-01', project)
+  for (let n = 1; n <= 3; n += 1) recordRequirements(ledger, { n, text: '- a\n- b\n- c' })
+  assert.equal(activeRequirements(ledger).length, 3)
+})
+
+test('redaction covers common token shapes and leaves ordinary values alone', () => {
+  for (const secret of ['sk_live_abcdefghijklmnopqrstuv', 'glpat-abcdefghijklmnopqrstuv', 'postgres://user:hunter2pass@db/x', '{"password": "s3cretvalue"}', 'mysql --password s3cretvalue', 'GITHUB_TOKEN=abc123def456ghi']) {
+    assert.match(redact(secret), /\[redacted\]/, secret)
+  }
+  for (const plain of ['max_tokens=200000', 'tokenizer: tiktoken_cl100k', '{ password: string }']) assert.equal(redact(plain), plain)
 })
 
 test('the card stays within budget and keeps the newest pins', () => {

@@ -2,6 +2,7 @@ import { stripNonAuthored } from './prompts.mjs'
 
 export const MIN_LIST_ITEMS = 3
 export const MAX_REQUIREMENT_CHARS = 300
+export const MAX_REQUIREMENTS = 60
 export const DEFAULT_ANCHOR_EVERY = 40
 export const ANCHOR_BUDGET = { total: 4000, task: 1800, requirements: 1400 }
 const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)]|\([a-z0-9]\)|[a-z][.)])\s+(.+)$/i
@@ -12,30 +13,60 @@ function clip(text, max) {
   return flat.length > max ? `${flat.slice(0, Math.max(0, max - 1))}…` : flat
 }
 
+const normalize = (text) => String(text).toLowerCase().replace(/\s+/g, ' ').trim()
+
 export function extractRequirements(prompt) {
-  const items = stripNonAuthored(String(prompt ?? ''))
-    .split(/\r?\n/)
-    .map((line) => LIST_ITEM.exec(line)?.[1]?.trim())
-    .filter(Boolean)
+  const items = []
+  let block = []
+  let lead = ''
+  const flush = () => {
+    if (block.length && !/\?\s*$/.test(lead)) items.push(...block)
+    block = []
+  }
+  for (const line of stripNonAuthored(String(prompt ?? '')).split(/\r?\n/)) {
+    const item = LIST_ITEM.exec(line)?.[1]?.trim()
+    if (item) {
+      block.push(item)
+      continue
+    }
+    if (!line.trim()) continue
+    flush()
+    lead = line.trim()
+  }
+  flush()
   return items.length >= MIN_LIST_ITEMS ? items.map((item) => clip(item, MAX_REQUIREMENT_CHARS)) : []
+}
+
+export function activeRequirements(ledger) {
+  return (ledger.requirements ?? []).filter((requirement) => requirement.status !== 'retired')
 }
 
 export function recordRequirements(ledger, entry) {
   ledger.requirements ??= []
   const added = []
+  const known = new Set(activeRequirements(ledger).map((requirement) => normalize(requirement.text)))
   for (const text of extractRequirements(entry.text)) {
-    const requirement = { id: `R${ledger.requirements.length + 1}`, text, fromPrompt: entry.n }
+    if (known.has(normalize(text)) || activeRequirements(ledger).length >= MAX_REQUIREMENTS) continue
+    const requirement = { id: `R${ledger.requirements.length + 1}`, text, fromPrompt: entry.n, status: 'active' }
     ledger.requirements.push(requirement)
+    known.add(normalize(text))
     added.push(requirement)
   }
   return added
 }
 
+export function retireRequirement(ledger, id, reason = '') {
+  const requirement = (ledger.requirements ?? []).find((candidate) => candidate.id === id)
+  if (!requirement) throw new Error(`tether: no listed item ${id}`)
+  if (requirement.status === 'retired') throw new Error(`tether: listed item ${id} is already retired`)
+  requirement.status = 'retired'
+  requirement.retiredReason = String(reason).slice(0, 300)
+  return requirement
+}
+
 export function taskPrompt(ledger) {
-  const withItems = (ledger.requirements ?? []).at(-1)?.fromPrompt
-  const listed = withItems ? ledger.prompts.find((entry) => entry.n === withItems) : null
-  if (listed) return listed
-  return ledger.prompts.find((entry) => stripNonAuthored(entry.text).trim().length >= TASK_MIN_CHARS) ?? ledger.prompts[0] ?? null
+  const substantial = ledger.prompts.filter((entry) => stripNonAuthored(entry.text).trim().length >= TASK_MIN_CHARS)
+  return substantial.at(-1) ?? ledger.prompts.at(-1) ?? null
 }
 
 export function anchorEvery(env = process.env) {
@@ -58,7 +89,7 @@ export function markAnchored(ledger) {
 }
 
 export function requirementLines(ledger, budget) {
-  const requirements = ledger.requirements ?? []
+  const requirements = activeRequirements(ledger)
   if (!requirements.length) return []
   const lines = []
   let used = 0
@@ -76,7 +107,7 @@ export function requirementLines(ledger, budget) {
 
 export function anchorBlock(ledger, { pinLines, label }) {
   const task = taskPrompt(ledger)
-  if (!task && !(ledger.requirements ?? []).length) return ''
+  if (!task && !activeRequirements(ledger).length) return ''
   const parts = [`Tether ${label}: reminder after ${ledger.steps} tool calls in this session.`]
   const pins = pinLines(1200)
   if (pins.length) parts.push('Constraints the user stated:', ...pins)
@@ -84,7 +115,7 @@ export function anchorBlock(ledger, { pinLines, label }) {
   if (requirements.length) parts.push('Items the user listed:', ...requirements)
   if (task) {
     const body = task.text.length > ANCHOR_BUDGET.task ? `${task.text.slice(0, ANCHOR_BUDGET.task)}… [cut, full text: tether_recall numbers=[${task.n}]]` : task.text
-    parts.push(`The user's task, prompt ${task.n}, verbatim:`, body)
+    parts.push(`The user's latest substantial prompt, prompt ${task.n}, verbatim:`, body)
   }
   const text = parts.join('\n')
   return text.length > ANCHOR_BUDGET.total ? `${text.slice(0, ANCHOR_BUDGET.total - 1)}…` : text

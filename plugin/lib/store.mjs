@@ -43,10 +43,12 @@ export function emptyLedger(sessionId, projectDir) {
     compactions: [],
     tools: { edits: [], tests: [] },
     checks: [],
-    lastCard: null
+    lastCard: null,
+    restoredThrough: 0
   }
 }
 
+const ACTIVE_WINDOW_MS = 10 * 60 * 1000
 const LOCK_WAIT_MS = 3000
 const LOCK_STALE_MS = 10000
 const TMP_STALE_MS = 60000
@@ -72,6 +74,18 @@ function writeAtomic(path, text) {
   }
 }
 
+function ownerIsGone(lock) {
+  let pid
+  try { pid = Number(readFileSync(join(lock, 'pid'), 'utf8')) } catch { return false }
+  if (!pid || pid === process.pid) return false
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch (error) {
+    return error.code === 'ESRCH'
+  }
+}
+
 export function withLock(projectDir, sessionId, env, fn) {
   const dir = projectDirOf(projectDir, env)
   mkdirSync(dir, { recursive: true })
@@ -82,10 +96,11 @@ export function withLock(projectDir, sessionId, env, fn) {
     try {
       mkdirSync(lock)
       held = true
+      try { writeFileSync(join(lock, 'pid'), String(process.pid)) } catch {}
     } catch (error) {
       if (error.code !== 'EEXIST') break
       try {
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { recursive: true, force: true })
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS || ownerIsGone(lock)) rmSync(lock, { recursive: true, force: true })
       } catch {}
       if (Date.now() > deadline) break
       sleep(15)
@@ -117,8 +132,26 @@ export function saveLedger(ledger, env = process.env) {
   mkdirSync(dir, { recursive: true })
   ledger.updatedAt = new Date().toISOString()
   writeAtomic(ledgerPath(ledger.projectDir, ledger.sessionId, env), JSON.stringify(ledger))
-  writeAtomic(join(dir, 'active.json'), JSON.stringify({ sessionId: ledger.sessionId, updatedAt: ledger.updatedAt }))
+  const recent = { ...readActive(dir).recent, [ledger.sessionId]: ledger.updatedAt }
+  const cutoff = Date.now() - ACTIVE_WINDOW_MS
+  for (const [id, at] of Object.entries(recent)) if (Date.parse(at) < cutoff) delete recent[id]
+  writeAtomic(join(dir, 'active.json'), JSON.stringify({ sessionId: ledger.sessionId, updatedAt: ledger.updatedAt, recent }))
   prune(dir)
+}
+
+function readActive(dir) {
+  try {
+    const parsed = JSON.parse(readFileSync(join(dir, 'active.json'), 'utf8'))
+    return { ...parsed, recent: parsed.recent ?? {} }
+  } catch {
+    return { recent: {} }
+  }
+}
+
+export function activeSessions(projectDir, env = process.env) {
+  const { recent } = readActive(projectDirOf(projectDir, env))
+  const cutoff = Date.now() - ACTIVE_WINDOW_MS
+  return Object.entries(recent).filter(([, at]) => Date.parse(at) >= cutoff).map(([id]) => id)
 }
 
 export function activeSessionId(projectDir, env = process.env) {

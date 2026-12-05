@@ -2,7 +2,7 @@
 
 Tether is a Claude Code plugin for long and autonomous coding sessions. It keeps the constraints and the task list you gave in force after the context is compacted, lets the agent read your earlier prompts word for word instead of guessing them, and records whether the files and lines the agent cites exist on disk.
 
-It is built from a study of about 4,300 Claude Code issues and 1,900 Cursor forum threads about agents forgetting rules and losing work (`research/problems.md`), and every design decision cites its evidence (`docs/design.md`). Its effect is measured with pre-registered A/B experiments (`experiment/`), including where it does nothing.
+It is built from a study of about 4,300 Claude Code issues and 1,900 Cursor forum threads about agents forgetting rules and losing work (`research/problems.md`), and every design decision cites its evidence (`docs/design.md`). Its effect is measured with A/B experiments whose protocols are committed before the runs they describe (`experiment/`), including where it does nothing.
 
 ## What it does
 
@@ -48,19 +48,24 @@ Settings, as environment variables:
 
 ## Results
 
-Measured with pre-registered A/B experiments on Claude Haiku 5.5 (`experiment/RESULTS.md`):
+Tether has not yet been shown to improve task outcomes. Every batch so far, on Claude Haiku 5.5 (`experiment/RESULTS.md`):
 
-| | Without Tether | With Tether |
-|---|---|---|
-| **Long autonomous run** (one task, 14 steps, 4 to 7 auto-compactions), runs passing all 19 hidden tests | 1 of 6 (3 of 6 if an ambiguous return type is accepted) | **6 of 6** |
-| Long autonomous run, cost per fully passing run | $0.56 ($0.19 lenient) | **$0.12** |
-| Long autonomous run, cost per run | $0.094 | $0.124 |
-| **Interactive session** (19 prompts, 2 compactions), runs passing all hidden tests | 8 of 8 | 8 of 8 |
-| Interactive session, cost per run | $0.057 | $0.059 |
+| Batch | Setting | Runs passing all hidden tests, without Tether | With Tether |
+|---|---|---|---|
+| m1 | Interactive, 19 prompts, 2 compactions | 8 of 8 | 8 of 8 (and 8 of 8 with a card every prompt) |
+| m2 | Autonomous, 14 steps, about 5 compactions | 1 of 6 | 6 of 6, with a restore bug (below) |
+| m3 | Same task | 6 of 6 | 6 of 6, restore bug partly fixed |
+| m3 | Same task written as prose | 4 of 6 | 4 of 6 |
+| m4 | Larger replication with the restore fixed, plus Sonnet | running | running |
 
-In plain terms: in short interactive sessions Claude Code's own compaction already keeps everything and Tether adds about 4% cost for nothing. In long runs that compact many times, baseline runs dropped explicit requirements or, in one case, stopped with "I don't have the rest of the module list in view"; every Tether run finished the whole task. With 6 runs per arm the strict difference is significant (p = 0.015) and the lenient one is not (p = 0.18). One model, one task family: read `experiment/RESULTS.md` for the limits before relying on these numbers.
+What this means today:
 
-No run in either arm cited a file or line that does not exist, so Tether's reference check is silent by default until it proves useful.
+- The m2 difference did not reproduce. Two baseline batches with the same prompt, model and Claude Code version differed by as much as m2's baseline and Tether arms did, so m2 is within batch-to-batch noise.
+- In these tasks Claude Code's own compaction already kept the constraints: baseline runs kept every constraint in 25 of 26 runs, and the one exception is the m2 run that stopped after 4 of 14 steps, so its later files were never written.
+- Tether's cost overhead is small with the adaptive restore (+0.4% per run in m3 on the list task, +14% on the prose task).
+- Tether's post-compaction restore ran in the wrong order in m2 and, for repeated compactions, in m3; two independent audits found this, and `experiment/PROTOCOL-auto.md` records it. m4 reruns Tether with the fix.
+
+No run in any arm cited a file or line that does not exist, so the reference check is silent by default.
 
 ## Privacy
 

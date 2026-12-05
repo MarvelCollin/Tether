@@ -2,7 +2,7 @@ import { relative, isAbsolute } from 'node:path'
 import { activePins, lastCompaction, workingState } from './ledger.mjs'
 import { ledgerLabel } from './store.mjs'
 import { describeProblem } from './refs.mjs'
-import { requirementLines } from './anchor.mjs'
+import { requirementLines, activeRequirements } from './anchor.mjs'
 
 export const BUDGET = { card: 1500, precompact: 5000, restore: 9000, promptCap: 3500, requirements: 1800 }
 
@@ -36,8 +36,19 @@ export function pinLines(pins, budget, recurring = {}) {
   return hidden ? [`- ${hidden} older pin${hidden === 1 ? '' : 's'} (${pins[0].id} to ${pins[hidden - 1].id}) not shown for space, see tether_pin list`, ...kept] : kept
 }
 
-function projectPinLines(projectPins) {
-  return projectPins.map((pin) => `- ${pin.id}: ${clip(pin.text, 300)}`)
+const PROJECT_PIN_BUDGET = 600
+
+function projectPinLines(projectPins, budget = PROJECT_PIN_BUDGET) {
+  const kept = []
+  let used = 0
+  for (const pin of [...projectPins].reverse()) {
+    const line = `- ${pin.id}: ${clip(pin.text, 160)}`
+    if (used + line.length + 1 > budget) break
+    kept.unshift(line)
+    used += line.length + 1
+  }
+  const hidden = projectPins.length - kept.length
+  return hidden ? [`- ${hidden} more permanent pin${hidden === 1 ? '' : 's'}, see tether_pin list`, ...kept] : kept
 }
 
 export function pinsSignature(ledger) {
@@ -125,9 +136,9 @@ export function restoreBlock(ledger, { projectPins = [], mode = 'adaptive', comp
 function adaptiveRestore(ledger, compaction, projectPins) {
   const label = ledgerLabel(ledger)
   const lostPins = activePins(ledger).filter((pin) => compaction.dropped.includes(pin.id))
-  const lostRequirements = (ledger.requirements ?? []).filter((requirement) => (compaction.droppedRequirements ?? []).includes(requirement.id))
+  const lostRequirements = activeRequirements(ledger).filter((requirement) => (compaction.droppedRequirements ?? []).includes(requirement.id))
   const lostPrompts = ledger.prompts.filter((entry) => (compaction.droppedPrompts ?? []).includes(entry.n))
-  const counts = `${compaction.kept.length + compaction.dropped.length} constraints, ${(ledger.requirements ?? []).length} listed items and ${ledger.prompts.length} prompts`
+  const counts = `${compaction.kept.length + compaction.dropped.length} constraints, ${activeRequirements(ledger).length} listed items and ${ledger.prompts.length} prompts`
   const parts = []
   if (projectPins.length) parts.push('Constraints the user made permanent for this project:', ...projectPinLines(projectPins))
   if (!lostPins.length && !lostRequirements.length && !lostPrompts.length) {

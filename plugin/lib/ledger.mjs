@@ -1,9 +1,11 @@
-import { extractConstraints, typedText, replacedValues, MAX_PIN_CHARS } from './prompts.mjs'
+import { extractConstraints, typedText, MAX_PIN_CHARS } from './prompts.mjs'
 import { redact } from './redact.mjs'
+import { activeRequirements } from './anchor.mjs'
 
 export const MAX_PROMPT_CHARS = 20000
 export const MAX_PROMPTS = 300
-export const MAX_AUTO_PINS = 40
+export const MAX_AUTO_PINS = 60
+export const MAX_PINS_PER_PROMPT = 8
 
 const now = () => new Date().toISOString()
 
@@ -16,7 +18,7 @@ export function activePins(ledger) {
 }
 
 export function addPin(ledger, text, { source, fromPrompt = null } = {}) {
-  const clean = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_PIN_CHARS)
+  const clean = redact(String(text ?? '')).replace(/\s+/g, ' ').trim().slice(0, MAX_PIN_CHARS)
   if (!clean) throw new Error('tether: pin text is empty')
   const existing = activePins(ledger).find((pin) => normalize(pin.text) === normalize(clean))
   if (existing) return { pin: existing, created: false }
@@ -36,28 +38,6 @@ export function supersedePin(ledger, id, { by = null, reason = '' } = {}) {
   return pin
 }
 
-function supersedeReplaced(ledger, pin) {
-  const replaced = replacedValues(pin.text).map((value) => value.toLowerCase())
-  if (!replaced.length) return []
-  const retired = []
-  for (const old of activePins(ledger)) {
-    if (old.id === pin.id) continue
-    const text = old.text.toLowerCase()
-    if (replaced.some((value) => text.includes(value))) {
-      supersedePin(ledger, old.id, { by: pin.id, reason: `prompt ${pin.fromPrompt} says "instead of" ${replaced.join(', ')}` })
-      retired.push(old.id)
-    }
-  }
-  return retired
-}
-
-function capAutoPins(ledger) {
-  const auto = activePins(ledger).filter((pin) => pin.source === 'auto')
-  for (const old of auto.slice(0, Math.max(0, auto.length - MAX_AUTO_PINS))) {
-    supersedePin(ledger, old.id, { reason: `more than ${MAX_AUTO_PINS} automatic pins; the oldest is retired` })
-  }
-}
-
 export function recordPrompt(ledger, prompt) {
   const typed = typedText(prompt)
   if (typed === null) return null
@@ -66,15 +46,12 @@ export function recordPrompt(ledger, prompt) {
   ledger.prompts.push(entry)
   if (ledger.prompts.length > MAX_PROMPTS) ledger.prompts = ledger.prompts.slice(-MAX_PROMPTS)
   const newPins = []
-  const superseded = []
-  for (const constraint of extractConstraints(entry.text)) {
+  const room = MAX_AUTO_PINS - activePins(ledger).filter((pin) => pin.source === 'auto').length
+  for (const constraint of extractConstraints(entry.text).slice(0, Math.max(0, Math.min(MAX_PINS_PER_PROMPT, room)))) {
     const { pin, created } = addPin(ledger, constraint, { source: 'auto', fromPrompt: entry.n })
-    if (!created) continue
-    newPins.push(pin)
-    superseded.push(...supersedeReplaced(ledger, pin))
+    if (created) newPins.push(pin)
   }
-  capAutoPins(ledger)
-  return { entry, newPins, superseded }
+  return { entry, newPins }
 }
 
 function contentTokens(text) {
@@ -82,31 +59,52 @@ function contentTokens(text) {
 }
 
 const NEGATION = /\b(never|not|no|don't|do not|must not|mustn't|without|avoid|jangan|tidak|bukan|tanpa)\b/i
+const MAX_PROMPT_TOKENS = 400
 
-function containsNumber(haystack, number) {
-  const escaped = number.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`(?<![\\p{N}.,])${escaped}(?![\\p{N}]|[.,]\\p{N})`, 'u').test(haystack)
+const isNumber = (token) => /\d/.test(token)
+const stem = (word) => word.slice(0, Math.max(4, word.length - 2))
+
+function hasStem(tokens, word) {
+  const root = stem(word)
+  for (const token of tokens) if (token.startsWith(root)) return true
+  return false
+}
+
+export function summaryIndex(summary) {
+  if (summary && summary.sentences) return summary
+  const text = String(summary ?? '')
+  const pieces = text.split(/(?<=[.!?])\s+|\n+/).filter((piece) => piece.trim())
+  const sentences = pieces.map((piece, index) => {
+    const windowText = piece
+    const tokens = contentTokens(windowText)
+    return { words: tokens.filter((token) => !isNumber(token)), numbers: new Set(tokens.filter(isNumber)), negated: NEGATION.test(windowText) }
+  })
+  const all = contentTokens(text)
+  return { sentences, words: [...new Set(all.filter((token) => !isNumber(token)))], numbers: new Set(all.filter(isNumber)) }
 }
 
 export function pinSurvives(pin, summary) {
-  const haystack = normalize(summary)
+  const index = summaryIndex(summary)
   const tokens = contentTokens(pin.text)
-  const numbers = tokens.filter((token) => /\d/.test(token))
-  if (numbers.some((number) => !containsNumber(haystack, number))) return false
-  if (NEGATION.test(pin.text) && !NEGATION.test(haystack)) return false
-  const words = tokens.filter((token) => !/\d/.test(token) && token.length >= 4)
-  if (!words.length) return numbers.length > 0
-  const present = words.filter((word) => haystack.includes(word)).length
-  return present / words.length >= 0.6
+  const numbers = tokens.filter(isNumber)
+  const words = [...new Set(tokens.filter((token) => !isNumber(token) && token.length >= 4))]
+  const negated = NEGATION.test(pin.text)
+  if (!numbers.length && !words.length) return false
+  return index.sentences.some((sentence) => {
+    if (numbers.some((number) => !sentence.numbers.has(number))) return false
+    if (negated && !sentence.negated) return false
+    if (!words.length) return true
+    return words.filter((word) => hasStem(sentence.words, word)).length / words.length >= 0.6
+  })
 }
 
 export function promptSurvives(text, summary) {
-  const haystack = normalize(summary)
-  const tokens = [...new Set(contentTokens(text))]
-  const numbers = tokens.filter((token) => /\d/.test(token))
-  const words = tokens.filter((token) => !/\d/.test(token) && token.length >= 5)
-  const numberShare = numbers.length ? numbers.filter((number) => containsNumber(haystack, number)).length / numbers.length : 1
-  const wordShare = words.length ? words.filter((word) => haystack.includes(word)).length / words.length : 1
+  const index = summaryIndex(summary)
+  const tokens = [...new Set(contentTokens(text))].slice(0, MAX_PROMPT_TOKENS)
+  const numbers = tokens.filter(isNumber)
+  const words = tokens.filter((token) => !isNumber(token) && token.length >= 5)
+  const numberShare = numbers.length ? numbers.filter((number) => index.numbers.has(number)).length / numbers.length : 1
+  const wordShare = words.length ? words.filter((word) => hasStem(index.words, word)).length / words.length : 1
   return numberShare >= 0.9 && wordShare >= 0.5
 }
 
@@ -115,9 +113,10 @@ export function recordCompaction(ledger, { trigger, summary }) {
   const pins = activePins(ledger)
   const kept = []
   const dropped = []
-  for (const pin of pins) (pinSurvives(pin, text) ? kept : dropped).push(pin.id)
-  const droppedRequirements = (ledger.requirements ?? []).filter((requirement) => !pinSurvives(requirement, text)).map((requirement) => requirement.id)
-  const droppedPrompts = ledger.prompts.filter((entry) => !promptSurvives(entry.text, text)).map((entry) => entry.n)
+  const index = summaryIndex(text)
+  for (const pin of pins) (pinSurvives(pin, index) ? kept : dropped).push(pin.id)
+  const droppedRequirements = activeRequirements(ledger).filter((requirement) => !pinSurvives(requirement, index)).map((requirement) => requirement.id)
+  const droppedPrompts = ledger.prompts.filter((entry) => !promptSurvives(entry.text, index)).map((entry) => entry.n)
   const record = { at: now(), trigger: trigger ?? 'unknown', afterPrompt: ledger.promptCount ?? ledger.prompts.length, summaryChars: text.length, measured: Boolean(text), kept, dropped, droppedRequirements, droppedPrompts }
   ledger.compactions.push(record)
   return record
@@ -144,7 +143,7 @@ export function recordToolUse(ledger, { toolName, toolInput, failed, error }) {
   }
   if ((toolName === 'Bash' || toolName === 'PowerShell') && isTestCommand(toolInput?.command)) {
     const exit = failed ? Number(/^Exit code (\d+)/.exec(String(error ?? ''))?.[1] ?? NaN) : 0
-    ledger.tools.tests.push({ at: now(), command: String(toolInput.command).slice(0, 500), ok: !failed, exit: Number.isNaN(exit) ? null : exit })
+    ledger.tools.tests.push({ at: now(), command: redact(String(toolInput.command)).slice(0, 500), ok: !failed, exit: Number.isNaN(exit) ? null : exit })
     ledger.tools.tests = ledger.tools.tests.slice(-200)
     return 'test'
   }

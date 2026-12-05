@@ -37,27 +37,27 @@ function safeRecurrence(ledger, env) {
   try { return recurrence(ledger, env) } catch { return {} }
 }
 
-const RESTORE_MATCH_MS = 120000
+const FALLBACK_AFTER_MS = 60000
 
-function latestCompactionSince(ledger, since) {
-  const record = ledger.compactions.at(-1)
-  if (!record) return null
-  return Date.parse(record.at) >= since - RESTORE_MATCH_MS ? record : null
+function unrestoredCompaction(ledger) {
+  const restoredThrough = ledger.restoredThrough ?? 0
+  return ledger.compactions.length > restoredThrough ? ledger.compactions.at(-1) : null
 }
 
 function deliverRestore(ledger, projectDir, env, { allowFallback }) {
   const pending = ledger.pendingRestore
   if (!pending) return ''
+  const record = unrestoredCompaction(ledger)
   if (restoreMode(env) === 'off') {
     ledger.pendingRestore = null
+    if (record) ledger.restoredThrough = ledger.compactions.length
     markAnchored(ledger)
     return ''
   }
-  const since = Date.parse(pending.at)
-  const record = latestCompactionSince(ledger, since)
-  if (!record && !allowFallback) return ''
+  if (!record && !(allowFallback && Date.now() - Date.parse(pending.at) > FALLBACK_AFTER_MS)) return ''
   const mode = record ? restoreMode(env) : 'full'
   const block = restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env), mode, compaction: record })
+  if (record) ledger.restoredThrough = ledger.compactions.length
   ledger.pendingRestore = null
   ledger.lastRestoreAt = new Date().toISOString()
   markAnchored(ledger)

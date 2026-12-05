@@ -61,6 +61,7 @@ test('a session keeps constraints and working state across compaction', () => {
   assert.match(restored, /\[prompt 2\]\nNever use semicolons\. Tax is 11%\./)
   assert.doesNotMatch(restored, /\[prompt 1\]/)
 
+  hook('PostCompact', { trigger: 'manual', compact_summary: 'The user is building a cart.' })
   const full = spawnSync(process.execPath, [join(scripts, 'hook.mjs'), 'SessionStart'], {
     input: JSON.stringify({ session_id: session, cwd: project, source: 'compact' }),
     env: { ...env, TETHER_RESTORE: 'full' },
@@ -84,7 +85,7 @@ test('a session keeps constraints and working state across compaction', () => {
   assert.equal(ledger.injected.card, card.length)
   assert.equal(ledger.injected.restore, restored.length + fullBlock.length + quiet.length)
   assert.equal(ledger.injected.precompact, instructions.length)
-  assert.deepEqual(ledger.compactions.map((record) => record.droppedPrompts), [[2], []])
+  assert.deepEqual(ledger.compactions.map((record) => record.droppedPrompts), [[2], [2], []])
 })
 
 test('bad file references are recorded silently by default and nudged once when enabled', () => {
@@ -206,11 +207,15 @@ test('a pin promoted through MCP is loaded at the start of the next session', as
     }
   })
   hook('UserPromptSubmit', { prompt: 'Never commit generated files.' })
-  server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'tether_pin', arguments: { action: 'list' } } })}\n`)
+  const ledgerId = session.slice(0, 8)
+  server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'tether_pin', arguments: { action: 'list', ledger: ledgerId } } })}\n`)
   const deadline = Date.now() + 5000
   while (replies.length < 1 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
-  const id = /(P\d+) \[active\] \(prompt \d+, auto\): Never commit generated files\./.exec(replies[0].result.content[0].text)[1]
-  server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'tether_pin', arguments: { action: 'promote', id } } })}\n`)
+  const listed = /(P\d+) \[active\] \(prompt \d+, auto\): Never commit generated files\./.exec(replies[0]?.result?.content?.[0]?.text ?? '')
+  if (!listed) server.kill()
+  assert.ok(listed, JSON.stringify(replies[0]))
+  const id = listed[1]
+  server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'tether_pin', arguments: { action: 'promote', id, ledger: ledgerId } } })}\n`)
   while (replies.length < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
   server.kill()
   assert.match(replies[1].result.content[0].text, /is now permanent for this project as G1/)

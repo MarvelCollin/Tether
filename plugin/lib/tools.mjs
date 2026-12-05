@@ -1,6 +1,7 @@
-import { activeSessionId, loadLedger, saveLedger, ledgerLabel, projectDirOf } from './store.mjs'
+import { activeSessionId, activeSessions, loadLedger, saveLedger, ledgerLabel, projectDirOf, withLock } from './store.mjs'
 import { activePins, addPin, supersedePin } from './ledger.mjs'
 import { loadProjectPins, promote, demote } from './recurrence.mjs'
+import { retireRequirement } from './anchor.mjs'
 import { readdirSync } from 'node:fs'
 
 const MAX_RECALL_CHARS = 20000
@@ -34,7 +35,7 @@ export const TOOLS = [
         action: { type: 'string', enum: ['list', 'add', 'supersede', 'promote', 'demote'] },
         text: { type: 'string', description: 'For add: the constraint, quoted or closely paraphrased from the user.' },
         fromPrompt: { type: 'integer', minimum: 1, description: 'For add: the prompt number the constraint came from.' },
-        id: { type: 'string', description: 'For supersede and promote: a session pin id such as P3. For demote: a permanent pin id such as G1.' },
+        id: { type: 'string', description: 'For supersede: a pin id such as P3, or a listed item id such as R2. For promote: a session pin id. For demote: a permanent pin id such as G1.' },
         reason: { type: 'string', description: 'For supersede: what the user said that replaced it.' },
         ledger: LEDGER_ARG
       },
@@ -48,6 +49,8 @@ function resolveSession(projectDir, label, env) {
   if (!label) {
     const active = activeSessionId(projectDir, env)
     if (!active) throw new Error('tether: no session has been recorded in this project yet')
+    const concurrent = activeSessions(projectDir, env)
+    if (concurrent.length > 1) throw new Error(`tether: ${concurrent.length} sessions are active in this project; pass ledger with the id shown in your Tether context (one of ${concurrent.map((id) => id.slice(0, 8)).join(', ')})`)
     return active
   }
   const wanted = String(label).replace(/[^A-Za-z0-9_-]/g, '')
@@ -84,6 +87,10 @@ function listPins(ledger, env) {
 
 export function callTool(name, args = {}, { projectDir, env = process.env } = {}) {
   const sessionId = resolveSession(projectDir, args.ledger, env)
+  return withLock(projectDir, sessionId, env, () => callToolLocked(name, args, { projectDir, env, sessionId }))
+}
+
+function callToolLocked(name, args, { projectDir, env, sessionId }) {
   const ledger = loadLedger(projectDir, sessionId, env)
   if (name === 'tether_recall') return recall(ledger, args)
   if (name !== 'tether_pin') throw new Error(`tether: unknown tool ${name}`)
@@ -106,6 +113,11 @@ export function callTool(name, args = {}, { projectDir, env = process.env } = {}
   }
   if (args.action === 'supersede') {
     if (!args.id) throw new Error('tether: supersede needs an id')
+    if (/^Rd+$/.test(args.id)) {
+      retireRequirement(ledger, args.id, args.reason)
+      saveLedger(ledger, env)
+      return `Listed item ${args.id} is retired.`
+    }
     supersedePin(ledger, args.id, { reason: args.reason })
     saveLedger(ledger, env)
     return `${args.id} is superseded. Active pins: ${activePins(ledger).map((pin) => pin.id).join(', ') || 'none'}.`

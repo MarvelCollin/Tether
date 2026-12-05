@@ -81,3 +81,11 @@ An independent audit of the plugin and of `m2` found that Claude Code fires `Ses
 | Sonnet 5.5 | `shop-auto-long` | A, B | 4 |
 
 Primary analysis: runs passing all hidden tests, A against B, per model and scenario, with `m2`, `m3` and `m4` pooled for Haiku where the plugin version matches (`m3` and `m4` only for B, since `m2` B ran the restore-order bug) and reported separately. Secondary: recall items, cost per run, cost per fully passing run, compactions, and Claude Code errors such as compaction thrashing. The harness no longer leaves stdin open, which removes a 3-second wait per turn in every arm.
+
+## 10. Second audit and the `m4` Tether rerun, written before the rerun
+
+A second independent audit found that the restore-order fix in section 8 still failed: it accepted any compaction record from the last 120 seconds, and with compactions 35 to 100 seconds apart the previous compaction's record was used, so in `m3` arms B and E 10 of 13 measured losses were never restored. The plugin now counts compaction records and restores only from one newer than the last restore (`plugin/lib/hooks.mjs`, test "a second compaction is restored from its own measurement"). The audit also led to: removing automatic supersession by "instead of" (it retired unrelated pins), stricter pin extraction, sentence-level loss checks, wider secret redaction, per-session locking in the MCP tools, and an error instead of a guess when several sessions are active.
+
+`m4` arm A runs (no plugin) are unaffected and kept. `m4` arm B runs that had started on the old code were stopped; the finished ones are kept under the label `m4bug` and excluded. Arm B reruns on the fixed code with the same counts as section 9. Every run now records the plugin commit it ran. Analysis is per scenario and model, never pooled across batches, and errored runs count as failures.
+
+Correction to earlier wording: the protocol for `m2` was written before its runs but committed together with its results, so git timestamps support pre-registration for `m3` and `m4` only.

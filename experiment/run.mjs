@@ -105,7 +105,9 @@ async function runSession({ arm, runIndex, model, scenario, label, out, claudeBi
     })
     console.log(`${runId} turn ${index + 1}/${turns.length} ${turn.id}: exit ${code}, $${(result?.total_cost_usd ?? 0).toFixed(4)}`)
   }
-  writeFileSync(join(runDir, 'session.json'), JSON.stringify({ runId, arm, model, scenario, label, sessionId, finishedAt: new Date().toISOString(), turns: log }, null, 2))
+  const commit = (await sh('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout.trim()
+  const dirty = (await sh('git', ['status', '--porcelain', '--', 'plugin'], { cwd: repo })).stdout.trim() !== ''
+  writeFileSync(join(runDir, 'session.json'), JSON.stringify({ runId, arm, model, scenario, label, sessionId, plugin: spec.plugin ? { commit, dirty } : null, env: { ...spec.env, ...config.env }, finishedAt: new Date().toISOString(), turns: log }, null, 2))
 }
 
 const runs = Number(values.runs)
