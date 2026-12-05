@@ -1,0 +1,130 @@
+import { relative, isAbsolute } from 'node:path'
+import { activePins, lastCompaction, workingState } from './ledger.mjs'
+import { ledgerLabel } from './store.mjs'
+import { describeProblem } from './refs.mjs'
+
+export const BUDGET = { card: 1500, precompact: 4000, restore: 8000, promptCap: 2000 }
+
+function clip(text, max) {
+  const flat = String(text).replace(/\s+/g, ' ').trim()
+  return flat.length > max ? `${flat.slice(0, Math.max(0, max - 1))}…` : flat
+}
+
+function displayPath(path, projectDir) {
+  if (!isAbsolute(path)) return path.replace(/\\/g, '/')
+  const rel = relative(projectDir, path)
+  return (rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : path).replace(/\\/g, '/')
+}
+
+function pinLines(pins, budget) {
+  if (!pins.length) return []
+  const perPin = Math.max(60, Math.floor(budget / pins.length) - 16)
+  const lines = []
+  let used = 0
+  for (const pin of pins) {
+    const line = `- ${pin.id} (p${pin.fromPrompt ?? '?'}${pin.source === 'agent' ? ', agent' : ''}): ${clip(pin.text, perPin)}`
+    if (used + line.length + 1 > budget) {
+      const rest = pins.slice(lines.length).map((left) => left.id).join(', ')
+      lines.push(`- ${rest}: not shown for space, see tether_pin list`)
+      break
+    }
+    lines.push(line)
+    used += line.length + 1
+  }
+  return lines
+}
+
+export function pinsSignature(ledger) {
+  return activePins(ledger).map((pin) => `${pin.id}:${pin.text}`).join('\n')
+}
+
+export function pinCard(ledger, promptNumber) {
+  const pins = activePins(ledger)
+  if (!pins.length) return ''
+  const header = `Tether ${ledgerLabel(ledger)}, prompt ${promptNumber}. Constraints the user stated in this session:`
+  const footer = 'Earlier prompts verbatim: tether_recall. A constraint the user replaced: tether_pin supersede.'
+  const room = BUDGET.card - header.length - footer.length - 2
+  return [header, ...pinLines(pins, room), footer].join('\n')
+}
+
+export function precompactInstructions(ledger) {
+  const pins = activePins(ledger)
+  if (!pins.length) return 'Keep exact numbers, names, file paths and rules that the user gave, word for word.'
+  const intro = 'Carry these user constraints into the summary word for word, each with its id, because later turns depend on them. Also keep exact numbers, names and file paths that the user gave.'
+  const room = BUDGET.precompact - intro.length - 2
+  return [intro, ...pinLines(pins, room)].join('\n')
+}
+
+function promptBlock(entry, cap) {
+  const body = entry.text.length > cap ? `${entry.text.slice(0, cap)}… [cut, full text: tether_recall numbers=[${entry.n}]]` : entry.text
+  return `[prompt ${entry.n}]\n${body}`
+}
+
+function selectPrompts(prompts, budget, cap) {
+  const blocks = prompts.map((entry) => ({ n: entry.n, text: promptBlock(entry, cap) }))
+  const total = blocks.reduce((sum, block) => sum + block.text.length + 2, 0)
+  if (total <= budget) return { shown: blocks, hidden: [] }
+  const shown = []
+  let used = 0
+  const first = blocks[0]
+  if (first && first.text.length + 2 <= budget / 3) {
+    shown.push(first)
+    used += first.text.length + 2
+  }
+  const tail = []
+  for (const block of blocks.slice(shown.length).reverse()) {
+    if (used + block.text.length + 2 > budget) break
+    tail.unshift(block)
+    used += block.text.length + 2
+  }
+  const visible = new Set([...shown, ...tail].map((block) => block.n))
+  return { shown: [...shown, ...tail], hidden: blocks.filter((block) => !visible.has(block.n)).map((block) => block.n) }
+}
+
+function ranges(numbers) {
+  const out = []
+  for (const n of numbers) {
+    const last = out.at(-1)
+    if (last && n === last[1] + 1) last[1] = n
+    else out.push([n, n])
+  }
+  return out.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ')
+}
+
+export function restoreBlock(ledger) {
+  if (!ledger.prompts.length && !ledger.pins.length) return ''
+  const pins = activePins(ledger)
+  const parts = [`Tether ledger ${ledgerLabel(ledger)}, restored after context compaction. The summary can be lossy; the user's own words below are the record.`]
+  if (pins.length) {
+    parts.push('Constraints the user stated in this session, still in force:')
+    parts.push(...pinLines(pins, 3000))
+  }
+  const compaction = lastCompaction(ledger)
+  if (compaction?.dropped.length) parts.push(`The compaction summary did not carry: ${compaction.dropped.join(', ')}.`)
+  const { edited, lastTest } = workingState(ledger)
+  if (edited.length) {
+    const shown = edited.slice(-15).map((path) => displayPath(path, ledger.projectDir))
+    parts.push(`Files edited in this session: ${shown.join(', ')}${edited.length > 15 ? ` and ${edited.length - 15} more` : ''}.`)
+  }
+  if (lastTest) parts.push(`Last test run: \`${clip(lastTest.command, 120)}\`, ${lastTest.ok ? 'passed' : `failed${lastTest.exit != null ? ` with exit code ${lastTest.exit}` : ''}`}.`)
+  const used = parts.join('\n').length
+  const { shown, hidden } = selectPrompts(ledger.prompts, BUDGET.restore - used - 200, BUDGET.promptCap)
+  if (shown.length) {
+    parts.push('The user\'s prompts in this session, verbatim, oldest first:')
+    parts.push(...shown.map((block) => block.text))
+  }
+  if (hidden.length) parts.push(`Prompts ${ranges(hidden)} are not shown here for space and are readable with tether_recall.`)
+  const text = parts.join('\n')
+  return text.length > BUDGET.restore ? `${text.slice(0, BUDGET.restore - 1)}…` : text
+}
+
+export function refNudge(problems) {
+  const lines = problems.slice(0, 10).map((problem) => `- ${describeProblem(problem)}`)
+  const more = problems.length > 10 ? [`- and ${problems.length - 10} more`] : []
+  return [
+    'Tether compared the file references in your last reply with the files on disk. These did not match:',
+    ...lines,
+    ...more,
+    'If a reference is wrong, send a short correction. If it points to a file you plan to create, or one outside this project, say so in one line.'
+  ].join('\n')
+}

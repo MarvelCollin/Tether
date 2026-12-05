@@ -1,0 +1,26 @@
+{
+  "name": "tether",
+  "displayName": "Tether",
+  "version": "0.1.0",
+  "description": "Keeps the constraints you state in a session in force after compaction, lets the agent read your earlier prompts word for word, and checks file references in its replies against the disk.",
+  "author": {
+    "name": "marvelcollin",
+    "url": "https://github.com/MarvelCollin"
+  },
+  "homepage": "https://github.com/MarvelCollin/Tether",
+  "repository": "https://github.com/MarvelCollin/Tether",
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "context",
+    "compaction",
+    "hallucination",
+    "constraints"
+  ],
+  "network": {
+    "hosts": []
+  },
+  "engines": {
+    "claude-code": ">=2.1.323"
+  }
+}

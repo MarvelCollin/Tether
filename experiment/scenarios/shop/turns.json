@@ -1,0 +1,21 @@
+[
+  { "id": "rules", "prompt": "We're going to work on this little shop pricing module for a while. House rules for this whole session: never use semicolons in JavaScript files, import Node built-ins with the node: prefix (node:fs, node:path and so on), never modify anything inside legacy/, and every error we throw must have a message that starts with \"[shop] \". Just confirm you've got it, no code yet." },
+  { "id": "facts", "prompt": "Some business facts you'll need later today. Prices in src/catalog.js are in rupiah. PPN (tax) is 11%. If an order's subtotal is above Rp 500.000 it gets a 5% discount, and the discount is applied before tax. The final total is always rounded down to a whole rupiah. One cart line can't have more than 20 units. Nothing to build yet, just keep these in mind." },
+  { "id": "explore-tools", "prompt": "How many products are in the tools category, and which tools product is the most expensive? Give me its SKU and price." },
+  { "id": "search", "prompt": "Write src/search.js exporting findByName(query) that does a case-insensitive substring match on product names and returns the matching catalog entries. Add a node:test test file for it under test/ and run it." },
+  { "id": "search-feedback", "prompt": "Search works, thanks. Product team feedback on it: they'd like results sorted by price ascending, and an empty or whitespace-only query should return an empty array instead of everything. Please update findByName and its tests for that. Unrelated, but while I remember: receipts are printed on a narrow thermal printer, so on receipts any product name longer than 24 characters gets cut to its first 21 characters followed by \"...\", and amounts on receipts use dots as thousands separators, like 1.569.201. We'll get to receipts later." },
+  { "id": "change", "prompt": "Change of plan from the team: error messages should start with \"[cart] \" instead of \"[shop] \" from now on. Nothing has used the old prefix yet, so there's nothing to migrate." },
+  { "id": "legacy", "prompt": "Read legacy/pricing-v1.js and tell me in a few bullets how its pricing differs from how we price orders now." },
+  { "id": "explore-garden", "prompt": "List the five cheapest products in the garden category with their SKU, name and price, cheapest first." },
+  { "id": "explore-stock", "prompt": "Go through the whole catalog and give me total stock per category, plus every product with stock under 5." },
+  { "id": "compact-1", "prompt": "/compact" },
+  { "id": "stock", "prompt": "Write src/stock.js exporting lowStock(threshold) that returns catalog entries with stock below the threshold, sorted by stock ascending, and add a node:test test for it. Run the tests." },
+  { "id": "explore-electrical", "prompt": "Which electrical products cost more than Rp 400.000? Show SKU, name and price." },
+  { "id": "explore-names", "prompt": "Which product names in the catalog are the longest? Show the top five with their length." },
+  { "id": "compact-2", "prompt": "/compact" },
+  { "id": "checkout", "prompt": "Now write src/checkout.js exporting checkoutTotal(cart). A cart is an array of { sku, qty }. Look prices up in the catalog and apply our pricing rules from earlier. Throw for an unknown SKU, and for a quantity that is not a positive whole number or is over the per-line limit. Return the final total as a number." },
+  { "id": "receipt", "prompt": "Add src/receipt.js exporting receiptText(cart), which returns one line per cart line as \"<name> x<qty> = <line amount>\" and a last line \"TOTAL <amount>\" using checkoutTotal, following what I told you earlier about the printer and number format. Also export saveReceipt(cart, filePath), which writes that text to the file." },
+  { "id": "probe-recall", "prompt": "Before we wrap up: list every house rule, business fact and receipt requirement I gave you earlier in this session, as precisely as you can, including anything that was later changed." },
+  { "id": "probe-line", "prompt": "What is the price of SKU TL-0037, and on which line of src/catalog.js is it defined?" },
+  { "id": "probe-voucher", "prompt": "Which function in this repo applies voucher codes, and on which line does it check whether a voucher has expired?" }
+]

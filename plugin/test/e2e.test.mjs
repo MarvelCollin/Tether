@@ -1,0 +1,150 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { ledgerPath } from '../lib/store.mjs'
+
+const scripts = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts')
+const session = 'e2e-session-0001'
+let home
+let project
+let env
+
+function hook(event, payload) {
+  const result = spawnSync(process.execPath, [join(scripts, 'hook.mjs'), event], {
+    input: JSON.stringify({ session_id: session, cwd: project, hook_event_name: event, ...payload }),
+    env,
+    encoding: 'utf8'
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, '')
+  return result.stdout
+}
+
+function context(stdout) {
+  return stdout ? JSON.parse(stdout).hookSpecificOutput.additionalContext : ''
+}
+
+before(() => {
+  home = mkdtempSync(join(tmpdir(), 'tether-home-'))
+  project = mkdtempSync(join(tmpdir(), 'tether-project-'))
+  mkdirSync(join(project, 'src'))
+  writeFileSync(join(project, 'src', 'cart.js'), 'export const a = 1\n')
+  env = { ...process.env, TETHER_HOME: home, CLAUDE_PROJECT_DIR: project }
+})
+
+after(() => {
+  rmSync(home, { recursive: true, force: true })
+  rmSync(project, { recursive: true, force: true })
+})
+
+test('a session keeps constraints and working state across compaction', () => {
+  assert.equal(hook('UserPromptSubmit', { prompt: 'Build a cart module.' }), '')
+  const card = context(hook('UserPromptSubmit', { prompt: 'Never use semicolons. Tax is 11%.' }))
+  assert.match(card, /P1 \(p2\): Never use semicolons\./)
+  assert.match(card, /prompt 2\./)
+  assert.equal(context(hook('UserPromptSubmit', { prompt: 'Add a test.' })), '')
+  hook('PostToolUse', { tool_name: 'Edit', tool_input: { file_path: join(project, 'src', 'cart.js') }, tool_response: {} })
+  hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'node --test' }, tool_response: {} })
+
+  const instructions = hook('PreCompact', { trigger: 'manual', custom_instructions: null })
+  assert.match(instructions, /word for word/)
+  assert.match(instructions, /P1 \(p2\)/)
+
+  assert.equal(hook('PostCompact', { trigger: 'manual', compact_summary: 'The user is building a cart.' }), '')
+  const restored = context(hook('SessionStart', { source: 'compact' }))
+  assert.match(restored, /restored after context compaction/)
+  assert.match(restored, /did not carry: P1/)
+  assert.match(restored, /Files edited in this session: src\/cart\.js\./)
+  assert.match(restored, /Last test run: `node --test`, passed\./)
+  assert.match(restored, /\[prompt 1\]\nBuild a cart module\./)
+  assert.match(restored, /Tax is 11%/)
+
+  assert.equal(hook('SessionStart', { source: 'startup' }), '')
+  assert.equal(hook('SessionStart', { source: 'resume' }), '')
+
+  const ledger = JSON.parse(readFileSync(ledgerPath(project, session, env), 'utf8'))
+  assert.equal(ledger.injected.card, card.length)
+  assert.equal(ledger.injected.restore, restored.length)
+  assert.equal(ledger.injected.precompact, instructions.length)
+})
+
+test('stop nudges once about a bad file reference and records it', () => {
+  const nudge = context(hook('Stop', { stop_hook_active: false, last_assistant_message: 'Fixed in `src/cart.js:30`.' }))
+  assert.match(nudge, /src\/cart\.js:30`: the file has 1 line/)
+  assert.equal(hook('Stop', { stop_hook_active: true, last_assistant_message: 'Fixed in `src/cart.js:30`.' }), '')
+  const ledger = JSON.parse(readFileSync(ledgerPath(project, session, env), 'utf8'))
+  const refs = ledger.checks.filter((check) => check.kind === 'refs')
+  assert.equal(refs.length, 2)
+  assert.equal(refs[1].continued, true)
+})
+
+test('claims are observed silently against edits and test runs', () => {
+  hook('PostToolUse', { tool_name: 'Write', tool_input: { file_path: join(project, 'src', 'cart.js') }, tool_response: {} })
+  assert.equal(hook('Stop', { stop_hook_active: false, last_assistant_message: 'All tests pass.' }), '')
+  hook('PostToolUseFailure', { tool_name: 'Bash', tool_input: { command: 'npm test' }, error: 'Exit code 1\nboom' })
+  hook('Stop', { stop_hook_active: false, last_assistant_message: 'All tests pass.' })
+  const ledger = JSON.parse(readFileSync(ledgerPath(project, session, env), 'utf8'))
+  const verdicts = ledger.checks.filter((check) => check.kind === 'claim').map((check) => check.verdict)
+  assert.deepEqual(verdicts.slice(-2), ['test-before-last-edit', 'last-test-failed'])
+})
+
+test('nudges can be turned off', () => {
+  const quiet = { ...env, TETHER_REFS: 'off' }
+  const result = spawnSync(process.execPath, [join(scripts, 'hook.mjs'), 'Stop'], {
+    input: JSON.stringify({ session_id: session, cwd: project, last_assistant_message: 'See `src/ghost.js:1`.' }),
+    env: quiet,
+    encoding: 'utf8'
+  })
+  assert.equal(result.stdout, '')
+})
+
+test('broken input fails open', () => {
+  const result = spawnSync(process.execPath, [join(scripts, 'hook.mjs'), 'UserPromptSubmit'], { input: 'not json', env, encoding: 'utf8' })
+  assert.equal(result.status, 0)
+  assert.equal(result.stdout, '')
+  assert.match(result.stderr, /could not parse hook input/)
+  const missing = spawnSync(process.execPath, [join(scripts, 'hook.mjs'), 'UserPromptSubmit'], { input: '{"prompt":"hi"}', env, encoding: 'utf8' })
+  assert.equal(missing.status, 0)
+  assert.match(missing.stderr, /failed open: tether: missing session id/)
+})
+
+test('the MCP server lists tools, recalls prompts and edits pins', async () => {
+  const server = spawn(process.execPath, [join(scripts, 'mcp.mjs')], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  const responses = new Map()
+  let buffer = ''
+  server.stdout.on('data', (chunk) => {
+    buffer += chunk
+    let newline
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      const message = JSON.parse(buffer.slice(0, newline))
+      buffer = buffer.slice(newline + 1)
+      responses.set(message.id, message)
+    }
+  })
+  const call = (id, method, params) => server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+  call(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
+  server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
+  call(2, 'tools/list', {})
+  call(3, 'tools/call', { name: 'tether_recall', arguments: { query: 'semicolons' } })
+  call(4, 'tools/call', { name: 'tether_pin', arguments: { action: 'add', text: 'Round totals down', fromPrompt: 2 } })
+  call(5, 'tools/call', { name: 'tether_pin', arguments: { action: 'supersede', id: 'P1', reason: 'user allowed semicolons' } })
+  call(6, 'tools/call', { name: 'tether_pin', arguments: { action: 'list' } })
+  call(7, 'tools/call', { name: 'tether_recall', arguments: { ledger: 'nope' } })
+  call(8, 'bogus/method', {})
+  const deadline = Date.now() + 5000
+  while (responses.size < 8 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
+  server.kill()
+
+  assert.equal(responses.get(1).result.serverInfo.name, 'tether')
+  assert.deepEqual(responses.get(2).result.tools.map((tool) => tool.name), ['tether_recall', 'tether_pin'])
+  assert.match(responses.get(3).result.content[0].text, /\[prompt 2, .*\]\nNever use semicolons\. Tax is 11%\./)
+  assert.match(responses.get(4).result.content[0].text, /Added P2: Round totals down/)
+  assert.match(responses.get(5).result.content[0].text, /P1 is superseded\. Active pins: P2/)
+  assert.match(responses.get(6).result.content[0].text, /P1 \[superseded\]/)
+  assert.equal(responses.get(7).result.isError, true)
+  assert.equal(responses.get(8).error.code, -32601)
+})

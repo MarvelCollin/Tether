@@ -1,0 +1,8 @@
+{
+  "name": "tether",
+  "description": "Tether: keeps user constraints in force across compaction and checks file references in agent replies.",
+  "owner": { "name": "marvelcollin", "url": "https://github.com/MarvelCollin" },
+  "plugins": [
+    { "name": "tether", "source": "./plugin", "description": "Pinned user constraints, verbatim prompt recall and file reference checks for Claude Code." }
+  ]
+}
