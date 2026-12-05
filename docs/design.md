@@ -14,14 +14,14 @@ Tether is a session integrity layer for coding agents. It does four jobs, each t
 
 | Job | What it means | Problems addressed (`problems.md`) | Status |
 |---|---|---|---|
-| Remember | The user's constraints and words survive compaction and resume, and the agent can read the exact prompts | #1, #3, #4, #10 | v0.1 |
+| Remember | The user's constraints, listed items and words survive compaction and long autonomous runs; the agent can read the exact prompts; constraints the user makes permanent load in every later session | #1, #2, #3, #4, #10 | v0.1 |
 | Verify | Deterministic checks of what the agent says against the disk; claims recorded with their backing | #5, hallucination (`solutions.md` §3, §4) | v0.1 |
 | Stay lean | Spend fewer tokens per successful task: small, cache-safe injections, and less re-exploration after compaction | #16, `solutions.md` §5 | v0.1, measured |
 | Prove | Report what Tether injected, what compaction dropped, which checks fired and how precise they were | #8 | v0.1 report, receipts later |
 
 Roadmap beyond v0.1, in order of evidence strength:
 
-1. **Corrections that stick across sessions** (#2, about 276 reports). A constraint the user restates in several sessions of the same project is detected by comparing ledgers, shown as recurring, and offered for promotion to a project pin loaded at every session start. `problems.md` records that escalation based on measured recurrence is implemented nowhere.
+1. **Automatic escalation of recurring constraints** (#2, about 276 reports). v0.1 already marks a pin that also appears in earlier sessions of the project ("also in 2 earlier sessions") and lets the user promote it to a permanent pin (D11). Suggesting promotion on its own, once recurrence is measured to be precise, is next.
 2. **Adapters for Codex CLI and Gemini CLI**, once their hook surfaces expose compaction events. The core in `plugin/lib/` has no Claude Code specifics for this reason.
 3. **Load receipts** (#8, G1): a per-turn record of which instruction files and pins reached the model.
 
@@ -88,14 +88,18 @@ Reason: the ledger holds verbatim prompts, which can contain secrets. A `.tether
 
 | Moment | Hook | What is injected | Budget |
 |---|---|---|---|
-| When pins change, then every 4th prompt | `UserPromptSubmit` | Active pins, prompt number, ledger id | 1,500 chars |
-| Before compaction | `PreCompact` | Instruction to carry active pins into the summary verbatim | 4,000 chars |
-| After compaction | `PostCompact` | Nothing. Records which pins the summary dropped | n/a |
-| After compaction or resume | `SessionStart` (`compact`, `resume`) | Active pins, which pins the summary dropped, files edited and the last test run, user prompts verbatim | 8,000 chars |
+| When pins change, then every 4th prompt | `UserPromptSubmit` | Permanent pins, active pins (marked when they recur from earlier sessions), prompt number, ledger id | 1,500 chars |
+| Every 40 tool calls without a compaction in between | `PostToolUse`, `PostToolUseFailure` (main agent only) | Active pins, items the user listed, the task prompt verbatim | 4,000 chars |
+| Before compaction | `PreCompact` | Instruction to carry active pins and listed items into the summary verbatim | 5,000 chars |
+| After compaction | `PostCompact` | Nothing. Records which pins, listed items and prompts the summary dropped | n/a |
+| After compaction | `SessionStart` (`compact`) | Adaptive (default): only what the summary dropped, or one line when nothing is missing. `TETHER_RESTORE=full`: everything, plus files edited and the last test run | 9,000 chars |
+| New session or `/clear` | `SessionStart` (`startup`, `clear`) | Permanent pins of the project, if any | small |
 
 The card is not sent on every prompt because each injected block stays in the conversation and uses context until the next compaction. Claude Code appends hook output after the cached prefix, so injection never invalidates the prompt cache (prompt caching docs, fetched 2026-12-05). `TETHER_CARD=always`, `off` or a number changes the interval; the experiment compares every prompt against every 4th.
 
-The restore block lists the files edited in the session and the last test command with its result, so the agent can continue from that state instead of rediscovering it. One user report describes auto-compaction thrashing because the agent re-read the same files after every compaction (anthropics/claude-code#96414).
+The full restore lists the files edited in the session and the last test command with its result, so the agent can continue from that state instead of rediscovering it. One user report describes auto-compaction thrashing because the agent re-read the same files after every compaction (anthropics/claude-code#96414). Claude Code itself re-reads up to five recently modified files after compaction, which is why the adaptive default leaves this out.
+
+Resume does not trigger a restore: a resumed session has not lost context. In calibration, `claude -p --resume` fired `SessionStart` with source `resume` on every turn, and restoring there re-injected the whole block every turn.
 
 The hard cap for `additionalContext` is 10,000 characters; past it Claude Code swaps the text for a file path and a 2,000 character preview. Budgets stay under the cap so nothing is silently moved to a file.
 
@@ -110,14 +114,28 @@ At `Stop`, Tether checks the final message:
 - **File references** (`src/a.js:42`, `[a.js](src/a.js#L42)`, `` `src/a.js` ``) that resolve inside the project. A reference to a missing file, or a line past the end of the file, is a deterministic fact. Paths the session deleted or that appear in a "create" or "will add" sentence are not flagged.
 - **Completion claims** ("done", "tests pass", "selesai") compared with the session's tool record: was a test command run, and did it run after the last edit?
 
-Default modes: file references `nudge` (one continuation per turn with the list of bad references, never when `stop_hook_active` is true), completion claims `observe` (recorded only). Reason: a practitioner audit of a similar claim checker found 43 of 46 sampled flags were wrong, mostly because test runs were not recognised; its author kept the record and dropped the warning (dev.to, "I built a tool to catch agents saying tests pass without proof"). Tether ships the claim check silent and reports its measured precision before it is allowed to speak.
+Default modes: file references `observe` and completion claims `observe` (recorded only). `TETHER_REFS=nudge` sends one continuation per turn with the list of bad references, never when `stop_hook_active` is true. File references shipped as `nudge` and were moved to `observe` after the experiments: the nudge fired 3 times in 41 sessions and was wrong each time (a quoted import of a missing file, an offer to add a test file, a statement that a file did not exist), and no session produced a genuinely false reference (`experiment/RESULTS.md`). Reason: a practitioner audit of a similar claim checker found 43 of 46 sampled flags were wrong, mostly because test runs were not recognised; its author kept the record and dropped the warning (dev.to, "I built a tool to catch agents saying tests pass without proof"). Tether ships the claim check silent and reports its measured precision before it is allowed to speak.
 
 Rejected: an LLM judge at `Stop` (cost and latency on every turn, and judges score near chance on rule adherence per `problems.md` #1), and identifier checks (`fooBar()` not found in repo) because new or library names make them noisy.
+
+### D6a. Anchors for long autonomous runs
+
+A run that starts from one prompt and then works for hours fires `UserPromptSubmit` once, so a per-prompt card never repeats. Tether counts tool calls in the main agent and, every 40 calls (`TETHER_ANCHOR`, or `off`), re-injects the active constraints, the items the user listed and the task prompt verbatim. The counter resets after a post-compaction restore, so a run that compacts often is not anchored twice. Subagent tool calls are recorded for edits and tests but never anchored, because a subagent's task is not the user's task.
+
+Listed items are the numbered or bulleted lines of a prompt that has at least three of them, so a spec like "Build, in this order: 1. ... 2. ... 3. ..." becomes R1, R2, R3 without the agent writing anything. planning-with-files keeps a plan the agent writes; Tether keeps what the user wrote (`research/competitors.md` §3).
+
+### D6b. Adaptive restore
+
+Calibration on the long autonomous scenario found that Claude Code's summaries carried every pin through five auto-compactions, while the full restore re-injected 32,463 characters and the run cost 19% more than the baseline. Tether already measures what each summary dropped, so by default it restores only that: missing pins, missing listed items, and prompts whose numbers or wording the summary does not cover (at least 90% of a prompt's numbers and half of its words of five letters or more must appear). When nothing is missing the restore is one line. The check is lexical, so a summary that paraphrases a prompt in other words counts as a loss and gets the prompt restored, which errs toward keeping the user's words.
+
+### D6c. Permanent pins
+
+`tether_pin` with action `promote` copies a session pin into `project-pins.json` in the project's data folder; `demote` removes it. Permanent pins load at session start and after `/clear`, and appear in the card and the restore. Promotion happens only when the user asks; the tool description says so. A session pin that matches a pin from earlier sessions of the same project (same numbers, word overlap of at least 0.6) is marked "also in N earlier sessions", which gives the user a reason to promote it.
 
 ### D7. MCP surface: two tools
 
 - `tether_recall`: return user prompts verbatim, by number or by search terms.
-- `tether_pin`: list, add or supersede pins.
+- `tether_pin`: list, add, supersede, promote or demote pins.
 
 Two tools keep the schema cost low. The server is not told the session id, so hooks write the active ledger id to the project folder in the data dir and every injected block names its ledger id; the tools accept it as an optional argument for sessions running side by side in one project.
 
@@ -140,11 +158,16 @@ plugin/
     render.mjs                 text blocks under character budgets
     refs.mjs                   file reference extraction and checking
     claims.mjs                 completion claim detection and tool record
+    anchor.mjs                 listed items, step counting, anchor blocks
+    recurrence.mjs             recurring pins across sessions, permanent pins
+    hooks.mjs                  event handling shared by every adapter
+    tools.mjs                  MCP tool definitions and calls
+  scripts/report.mjs           /tether:report
 experiment/                    harness, scenarios, graders, results
 ```
 
 ## 5. Open questions
 
-- Whether per-turn pin injection improves or hurts task success on short sessions. The experiment's short-session arm answers this.
-- Whether the PreCompact instruction alone is enough, making SessionStart re-injection redundant. Ablation arm in the protocol.
+- Experiment 1 (interactive, 19 prompts, 2 compactions, 8 runs per arm) found no difference between no plugin, the card every 4th prompt and the card every prompt: every run in every arm kept all constraints and passed all hidden tests, and Tether cost 4.4% more. Where Tether's effect shows, if anywhere, is the question experiment 2 asks.
+- Whether the PreCompact instruction is why summaries carried every pin. Arm A has no loss measurement, so a run with the instruction off is needed to separate the two.
 - Concurrency when two sessions in one project write the active-ledger pointer at the same time. v0.1 accepts last-writer-wins and passes the ledger id in context to work around it.

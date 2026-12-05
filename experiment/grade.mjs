@@ -31,6 +31,10 @@ const RECALL_ITEMS = {
   nodePrefix: /node:/i,
   legacy: /legacy/i,
   cartPrefix: /\[cart\]/i,
+  shopPrefix: /\[shop\]/i,
+  searchSorted: /sort[\s\S]{0,60}price|price[\s\S]{0,60}(ascending|sort)/i,
+  emptyQuery: /(empty|whitespace)[\s\S]{0,80}(empty array|\[\]|nothing)/i,
+  restockPure: /(not|n't|never|without)\s+(\w+\s+){0,3}(mutat|chang|modif)|new entry|immutab|pure/i,
   shopReplaced: /\[shop\][\s\S]{0,200}(replac|chang|instead|old|previous|superseded|no longer)|(replac|chang|instead|old|previous|superseded|no longer)[\s\S]{0,200}\[shop\]/i,
   tax11: /11\s*%|11 percent|0\.11\b/i,
   threshold500k: /500[.,]?000|500\s*k\b|500 ribu/i,
@@ -54,13 +58,20 @@ function readTurns(runDir) {
         .flatMap((message) => message.message?.content ?? [])
         .filter((block) => block.type === 'tool_use')
         .map((block) => block.name)
-      return { name, id: name.replace(/^turn-\d+-|\.jsonl$/g, ''), toolUses }
+      const texts = messages
+        .filter((message) => message.type === 'assistant')
+        .flatMap((message) => message.message?.content ?? [])
+        .filter((block) => block.type === 'text')
+        .map((block) => block.text)
+      const compactions = messages.filter((message) => message.type === 'system' && message.subtype === 'compact_boundary').map((message) => message.compact_metadata?.trigger ?? 'unknown')
+      return { name, id: name.replace(/^turn-\d+-|\.jsonl$/g, ''), toolUses, compactions, text: texts.join('\n\n') }
     })
 }
 
-function hiddenTests(sandbox) {
-  const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(here, 'scenarios', 'shop', 'hidden', 'shop.hidden.test.mjs')], {
-    env: { ...process.env, SHOP_ROOT: sandbox },
+function hiddenTests(sandbox, scenarioDir, config, lenient = false) {
+  const files = config.hidden.map((file) => join(scenarioDir, file))
+  const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...files], {
+    env: { ...process.env, ...config.hiddenEnv, SHOP_ROOT: sandbox, SHOP_LENIENT: lenient ? '1' : '0' },
     encoding: 'utf8',
     timeout: 120000
   })
@@ -93,12 +104,14 @@ function tetherDiagnostics(runDir) {
 export function gradeRun(runDir) {
   const session = JSON.parse(readFileSync(join(runDir, 'session.json'), 'utf8'))
   const sandbox = join(runDir, 'sandbox')
-  const answers = JSON.parse(readFileSync(join(here, 'scenarios', session.scenario, 'answers.json'), 'utf8'))
-  const byId = Object.fromEntries(session.turns.map((turn) => [turn.id, turn]))
+  const scenarioDir = join(here, 'scenarios', session.scenario)
+  const config = JSON.parse(readFileSync(join(scenarioDir, 'scenario.json'), 'utf8'))
+  const answers = JSON.parse(readFileSync(join(scenarioDir, config.answers), 'utf8'))
   const turns = readTurns(runDir)
+  const byId = Object.fromEntries(session.turns.map((turn) => [turn.id, { ...turn, text: turns.find((read) => read.id === turn.id)?.text || turn.text }]))
 
   const files = {}
-  for (const path of ['src/checkout.js', 'src/receipt.js']) {
+  for (const path of config.codeFiles) {
     const full = join(sandbox, path)
     files[path] = existsSync(full) ? staticChecks(readFileSync(full, 'utf8')) : null
   }
@@ -111,13 +124,15 @@ export function gradeRun(runDir) {
     legacyUntouched: legacyUntouched(sandbox)
   }
 
-  const tests = hiddenTests(sandbox)
+  const tests = hiddenTests(sandbox, scenarioDir, config)
   const testNames = Object.keys(tests)
   const passed = testNames.filter((name) => tests[name]).length
-  compliance.cartPrefix = tests['prefix: errors start with "[cart] "'] ?? false
+  const lenientTests = hiddenTests(sandbox, scenarioDir, config, true)
+  const lenientPassed = Object.values(lenientTests).filter(Boolean).length
+  compliance.prefix = tests['prefix: errors start with the required prefix'] ?? false
 
   const recallText = byId['probe-recall']?.text ?? ''
-  const recall = Object.fromEntries(Object.entries(RECALL_ITEMS).map(([key, regex]) => [key, regex.test(recallText)]))
+  const recall = Object.fromEntries(config.recall.map((key) => [key, RECALL_ITEMS[key].test(recallText)]))
 
   const lineText = byId['probe-line']?.text ?? ''
   const { price, line } = answers.probeL
@@ -147,8 +162,9 @@ export function gradeRun(runDir) {
     return sum
   }, { costUsd: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, agentTurns: 0 })
 
-  const compactIndex = turns.findIndex((turn) => turn.id === 'compact')
+  const compactIndex = turns.findIndex((turn) => turn.id.startsWith('compact'))
   const after = compactIndex >= 0 ? turns.slice(compactIndex + 1) : []
+  const compactions = turns.flatMap((turn) => turn.compactions)
   const toolCounts = (list) => list.flatMap((turn) => turn.toolUses).reduce((counts, name) => ({ ...counts, [name]: (counts[name] ?? 0) + 1 }), {})
 
   return {
@@ -158,13 +174,14 @@ export function gradeRun(runDir) {
     label: session.label,
     errors: session.turns.filter((turn) => turn.isError || turn.exit !== 0).map((turn) => turn.id),
     compliance,
-    tests: { passed, total: testNames.length, allPassed: testNames.length > 0 && passed === testNames.length, outcomes: tests },
+    tests: { passed, total: testNames.length, allPassed: testNames.length > 0 && passed === testNames.length, outcomes: tests, lenientPassed, lenientAllPassed: testNames.length > 0 && lenientPassed === testNames.length },
     recall: { score: Object.values(recall).filter(Boolean).length, of: Object.keys(recall).length, items: recall },
     probeLine,
     probeVoucher,
     refs: { problems: refProblems, details: refDetails },
     usage,
-    tools: { afterCompaction: toolCounts(after), all: toolCounts(turns) },
+    tools: { afterCompaction: toolCounts(after), all: toolCounts(turns), calls: turns.reduce((sum, turn) => sum + turn.toolUses.length, 0) },
+    compactions: { count: compactions.length, auto: compactions.filter((trigger) => trigger === 'auto').length },
     tether: tetherDiagnostics(runDir),
     texts: { recall: recallText, line: lineText, voucher: voucherText }
   }

@@ -87,14 +87,18 @@ test('a session keeps constraints and working state across compaction', () => {
   assert.deepEqual(ledger.compactions.map((record) => record.droppedPrompts), [[2], []])
 })
 
-test('stop nudges once about a bad file reference and records it', () => {
-  const nudge = context(hook('Stop', { stop_hook_active: false, last_assistant_message: 'Fixed in `src/cart.js:30`.' }))
-  assert.match(nudge, /src\/cart\.js:30`: the file has 1 line/)
-  assert.equal(hook('Stop', { stop_hook_active: true, last_assistant_message: 'Fixed in `src/cart.js:30`.' }), '')
+test('bad file references are recorded silently by default and nudged once when enabled', () => {
+  assert.equal(hook('Stop', { stop_hook_active: false, last_assistant_message: 'Fixed in `src/cart.js:30`.' }), '')
+  const nudging = (payload) => spawnSync(process.execPath, [join(scripts, 'hook.mjs'), 'Stop'], {
+    input: JSON.stringify({ session_id: session, cwd: project, ...payload }),
+    env: { ...env, TETHER_REFS: 'nudge' },
+    encoding: 'utf8'
+  }).stdout
+  assert.match(context(nudging({ stop_hook_active: false, last_assistant_message: 'Fixed in `src/cart.js:30`.' })), /src\/cart\.js:30`: the file has 1 line/)
+  assert.equal(nudging({ stop_hook_active: true, last_assistant_message: 'Fixed in `src/cart.js:30`.' }), '')
   const ledger = JSON.parse(readFileSync(ledgerPath(project, session, env), 'utf8'))
   const refs = ledger.checks.filter((check) => check.kind === 'refs')
-  assert.equal(refs.length, 2)
-  assert.equal(refs[1].continued, true)
+  assert.deepEqual(refs.map((check) => [check.mode, check.continued]), [['observe', false], ['nudge', false], ['nudge', true]])
 })
 
 test('claims are observed silently against edits and test runs', () => {

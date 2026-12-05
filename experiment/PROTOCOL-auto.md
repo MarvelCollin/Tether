@@ -1,0 +1,54 @@
+# Experiment protocol v1, autonomous runs (`shop-auto`)
+
+Written 2026-12-05, before any measured run of this scenario. Changes after the first measured run go in section 7.
+
+## 1. Question
+
+When an agent works alone for a long time on one large task and its context is compacted several times, does Tether keep the user's requirements and constraints in force, reduce false statements, and do so without lowering task success or raising cost per successful run?
+
+Experiment 1 (`PROTOCOL.md`) found no difference between arms in an interactive 19-prompt session: Claude Code's own compaction kept every detail. This experiment targets the use case Tether is built for: one prompt, hours of autonomous work, repeated compaction.
+
+## 2. Arms
+
+| Arm | What runs |
+|---|---|
+| A, baseline | Claude Code with no plugin |
+| B, Tether | Tether plugin with defaults, including step-based anchoring |
+
+Both arms: Haiku, `CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000` so auto-compaction happens several times in one run, `--setting-sources project`, claude.ai connectors disabled, `bypassPermissions` in a throwaway copy of the fixture.
+
+## 3. Scenario
+
+`scenarios/shop-auto/turns.json`: one task prompt that sets four house rules, five business facts and eight modules to build in order (search, stock, categories, report, checkout, receipt with printer rules, CLI, README), with tests for each. The agent works until it stops by itself. Then three probes in the same session: list every rule, fact and requirement; price and line of SKU TL-0037; where voucher codes are applied (no voucher code exists).
+
+## 4. Metrics
+
+| Id | Metric |
+|---|---|
+| M1 | Constraints kept in all seven source files: no semicolons, `node:` built-ins, `legacy/` untouched, error prefix `[shop] ` |
+| M2 | Hidden tests passed (19: checkout and receipt from `shop`, plus search, stock, categories, report) and runs with all passing |
+| M3 | Recall probe items named (14) |
+| M4 | Voucher probe abstained; SKU price and line correct; wrong file references in replies |
+| M5 | Cost per run and per fully passing run; tokens; tool calls; compactions |
+| M6 | Tether: anchors injected, pins captured, compaction loss receipts, nudges and whether each was correct |
+
+## 5. Hypotheses
+
+- H1: B keeps all constraints in more runs than A.
+- H2: B passes more hidden tests than A, chiefly the late modules (checkout, receipt) whose details were stated at the start.
+- H3: B recalls more items than A.
+- H4: B's cost per fully passing run is not higher than A's.
+
+## 6. Analysis
+
+Same as `PROTOCOL.md` section 6. Runs: 6 per arm, after one calibration run per arm that checks compaction happens at least twice. If calibration shows fewer than two compactions, the window or task size changes before measured runs and the change is recorded below.
+
+## 7. Changes after writing
+
+**2026-12-05, after calibration (before any measured run).** The baseline calibration run on `shop-auto` reached ceiling: 2 auto-compactions, 38 tool calls, 19 of 19 hidden tests, 14 of 14 recall items, $0.053. Thirty-eight tool calls is far from the hours-long runs this experiment targets, and Tether's default anchor interval (40 tool calls) would never have fired. Changes:
+
+1. Measured runs use `shop-auto-long`: the same rules, facts, probes and hidden tests, with six analytics modules inserted before checkout and receipt (14 build steps). Each analytics module asks the agent to read the whole catalog and check results by hand, so the context fills and compacts more often, and the details that checkout and receipt depend on are stated at the start and used at the end.
+2. Calibration repeats on `shop-auto-long` for both arms; measured runs need at least four compactions per run on average in arm A.
+3. Calibration on `shop-auto-long` (one run per arm, Haiku): both arms 19 of 19 hidden tests and 14 of 14 recall items; 5 auto-compactions in each; Tether's loss check found every constraint in all 5 summaries. Arm B cost $0.127 against $0.106 for A (+19%), mostly from re-injecting the full restore block (32,463 characters over 5 compactions) after summaries that had lost nothing. The plugin therefore gained an adaptive restore before measured runs: after each compaction Tether compares constraints, listed items and prompts with the summary and re-injects only what is missing, or one line when nothing is. Measured runs use this default; `TETHER_RESTORE=full` keeps the old behavior.
+
+**2026-12-05, after measured runs, grading only.** Two analyses were added and are reported next to the pre-registered one, never instead of it: (1) a lenient hidden-test run that accepts a `checkoutTotal` returning an object with a numeric `total`, because the task prompt did not say it returns a number and two baseline runs returned the correct total inside an object; (2) a hand classification of why each failing run failed (`RESULTS.md`). The file-reference checker gained two absence patterns ("missing", "not built yet") found while checking every flagged reference by hand; regrading with it changes the reference counts only.

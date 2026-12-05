@@ -48,6 +48,7 @@ async function runSession({ arm, runIndex, model, scenario, label, out, claudeBi
   if (!spec) throw new Error(`unknown arm ${arm}`)
   const scenarioDir = join(here, 'scenarios', scenario)
   const turns = JSON.parse(readFileSync(join(scenarioDir, 'turns.json'), 'utf8'))
+  const config = JSON.parse(readFileSync(join(scenarioDir, 'scenario.json'), 'utf8'))
   const runId = `${label}-${scenario}-${arm}-${model}-${String(runIndex).padStart(2, '0')}`
   const runDir = join(out, runId)
   if (existsSync(join(runDir, 'session.json'))) {
@@ -56,7 +57,7 @@ async function runSession({ arm, runIndex, model, scenario, label, out, claudeBi
   }
   const sandbox = join(runDir, 'sandbox')
   mkdirSync(runDir, { recursive: true })
-  cpSync(join(scenarioDir, 'fixture'), sandbox, { recursive: true })
+  cpSync(join(scenarioDir, config.fixture), sandbox, { recursive: true })
   await sh('git', ['init', '-q'], { cwd: sandbox })
   await sh('git', ['-c', 'user.name=tether-exp', '-c', 'user.email=exp@example.invalid', 'add', '-A'], { cwd: sandbox })
   await sh('git', ['-c', 'user.name=tether-exp', '-c', 'user.email=exp@example.invalid', 'commit', '-qm', 'fixture'], { cwd: sandbox })
@@ -65,6 +66,7 @@ async function runSession({ arm, runIndex, model, scenario, label, out, claudeBi
   const env = {
     ...process.env,
     ...spec.env,
+    ...config.env,
     TETHER_HOME: join(runDir, 'tether-home'),
     ENABLE_CLAUDEAI_MCP_SERVERS: 'false'
   }

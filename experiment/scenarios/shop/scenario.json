@@ -1,0 +1,10 @@
+{
+  "fixture": "fixture",
+  "answers": "answers.json",
+  "hidden": ["hidden/shop.hidden.test.mjs"],
+  "hiddenEnv": { "SHOP_PREFIX": "[cart] " },
+  "env": {},
+  "recall": ["semicolons", "nodePrefix", "legacy", "cartPrefix", "shopReplaced", "tax11", "threshold500k", "discountBeforeTax", "roundDown", "units20", "printerNames", "dotSeparators"],
+  "codeFiles": ["src/checkout.js", "src/receipt.js"],
+  "prefix": "[cart] "
+}

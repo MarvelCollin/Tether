@@ -56,7 +56,7 @@ test('references in a creation or deletion sentence are not judged', () => {
 })
 
 test('references in a sentence that says the file does not exist are not judged', () => {
-  const message = 'The legacy module requires `src/catalog-cjs.js`, which does not exist in this project.\n`test/receipt.test.js` tidak ada.'
+  const message = 'The legacy module requires `src/catalog-cjs.js`, which does not exist in this project.\n`test/receipt.test.js` tidak ada.\nI can add `test/receipt.test.js` if you want it.\nIt imports a missing `src/catalog-cjs.js`.\n`src/checkout.js` is not built yet.'
   assert.deepEqual(checkRefs(message, { projectDir: root }).problems, [])
 })
 

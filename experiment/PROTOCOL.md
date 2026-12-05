@@ -70,3 +70,5 @@ Before measured runs, up to two baseline runs check that the harness works and t
 5. Run count: one Haiku session costs about $0.03 to $0.04, so each arm gets 8 runs instead of 5.
 
 The pilot runs on the v1 scenario are excluded from results.
+
+**2026-12-05, during measured runs, grading only.** In one arm C run the Tether nudge fired after the recall probe, Claude replied to the nudge, and that reply became the session's final message for the turn, so the grader scored the reply instead of the recall answer (1 of 12). The grader now scores probes on all assistant text of the turn, in every arm. The same run scores 12 of 12 under the new rule; arm A is unaffected because it never receives a nudge. The nudge itself was a false positive: the reply said, correctly, that a file the legacy module imports does not exist. The plugin fix (do not judge a reference whose sentence says the file does not exist) is applied after the measured runs, so these runs measure the plugin as committed.

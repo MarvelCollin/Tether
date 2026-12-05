@@ -1,0 +1,10 @@
+{
+  "fixture": "../shop/fixture",
+  "answers": "../shop/answers.json",
+  "hidden": ["../shop/hidden/shop.hidden.test.mjs", "hidden/modules.hidden.test.mjs"],
+  "hiddenEnv": { "SHOP_PREFIX": "[shop] " },
+  "env": { "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "100000" },
+  "recall": ["semicolons", "nodePrefix", "legacy", "shopPrefix", "tax11", "threshold500k", "discountBeforeTax", "roundDown", "units20", "printerNames", "dotSeparators", "searchSorted", "emptyQuery", "restockPure"],
+  "codeFiles": ["src/search.js", "src/stock.js", "src/categories.js", "src/report.js", "src/checkout.js", "src/receipt.js", "src/cli.js"],
+  "prefix": "[shop] "
+}

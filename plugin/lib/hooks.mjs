@@ -107,7 +107,7 @@ export function handle(event, input, env = process.env) {
     }
     case 'Stop': {
       const message = input.last_assistant_message ?? ''
-      const refMode = mode('TETHER_REFS', 'nudge', env)
+      const refMode = mode('TETHER_REFS', 'observe', env)
       const claimMode = mode('TETHER_CLAIMS', 'observe', env)
       if (refMode !== 'off') {
         const { checked, problems } = checkRefs(message, { projectDir, cwd: input.cwd || projectDir })
