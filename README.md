@@ -2,18 +2,18 @@
 
 Tether is a Claude Code plugin for long and autonomous coding sessions. It keeps the constraints and the task list you gave in force after the context is compacted, lets the agent read your earlier prompts word for word instead of guessing them, and records whether the files and lines the agent cites exist on disk.
 
-It is built from a study of about 4,300 Claude Code issues and 1,900 Cursor forum threads about agents forgetting rules and losing work (`research/problems.md`), and every design decision cites its evidence (`docs/design.md`). Its effect is measured with A/B experiments whose protocols are committed before the runs they describe (`experiment/`), including where it does nothing.
+It is built from a study of about 4,300 Claude Code issues and 1,900 Cursor forum threads about agents forgetting rules and losing work (`research/problems.md`), and every design decision cites its evidence (`docs/design.md`). Its effect is measured with A/B experiments whose protocols are committed before the runs they describe (`experiment/`); so far they show no reliable improvement in task outcomes.
 
 ## What it does
 
 | | |
 |---|---|
-| **Remembers your constraints and your spec** | Sentences like "never touch `legacy/`", "jangan pakai semicolon" or "only edit files under src" become pins, and numbered or bulleted lists in your prompt become listed items. Both are shown to Claude when they change and every 4th prompt, carried into every compaction summary word for word, and re-anchored every 40 tool calls in long autonomous runs. |
-| **Restores only what compaction lost** | After each compaction Tether compares your constraints, listed items and prompts with the summary Claude Code wrote and re-injects only what is missing, in your words. When nothing is missing it adds one line. |
+| **Remembers your constraints and your spec** | Sentences like "never touch `legacy/`", "jangan pakai semicolon" or "only edit files under src" become pins, and numbered or bulleted lists in your prompt become listed items. Both are shown to Claude when they change and every 4th prompt, and carried into every compaction summary word for word. In long autonomous runs they are also re-anchored every 40 tool calls without a compaction (in our runs compactions always came sooner, so this never fired). |
+| **Restores only what compaction lost** | After each compaction Tether compares your constraints, listed items and prompts with the summary Claude Code wrote and re-injects only what is missing, in your words, or one line when nothing is. When compactions come within 8 tool calls of each other it skips the restore, because re-injecting long instructions then can refill the context and make compaction thrash. |
 | **Gives back your exact words** | `tether_recall` returns earlier prompts verbatim by number or search terms; `tether_pin` adds a pin the extractor missed or retires one you replaced. |
 | **Checks file references** | Records when Claude's final reply cites a file that does not exist or a line past the end of a file. Silent by default (it fired 3 times in our experiments and was wrong each time); `TETHER_REFS=nudge` makes it ask for a correction once. |
 | **Records claims quietly** | "Done" and "tests pass" claims are recorded with whether a test ran after the last edit. This stays silent until its precision is measured, because a similar checker was wrong on 43 of 46 sampled flags. |
-| **Stays cheap** | Hook output is appended after Claude Code's cached prefix, so Tether never invalidates the prompt cache. Injections are capped (card 1,500 characters, anchor 4,000, restore 9,000), skipped when you have stated no constraints, and after compaction limited to what the summary lost. |
+| **Stays cheap** | Hook output is appended after Claude Code's cached prefix, so Tether never invalidates the prompt cache. Cards are skipped when you have stated no constraints; compaction instructions and restores run in every session that compacts. Injections are capped (card 1,500 characters, anchor 4,000, restore 9,000). Measured overhead per run ranged from 4% cheaper to 20% dearer depending on the task (`experiment/RESULTS.md`). |
 
 ## Install
 
@@ -42,22 +42,25 @@ Settings, as environment variables:
 | `TETHER_CARD` | `always`, `off`, or a number of prompts | `4` |
 | `TETHER_REFS` | `nudge`, `observe`, `off` | `observe` |
 | `TETHER_ANCHOR` | a number of tool calls, or `off` | `40` |
-| `TETHER_RESTORE` | `adaptive`, `full` | `adaptive` |
+| `TETHER_RESTORE` | `adaptive`, `full`, `off` | `adaptive` |
+| `TETHER_THRASH_STEPS` | tool calls between compactions below which the restore is skipped | `8` |
 | `TETHER_CLAIMS` | `observe`, `off` | `observe` |
 | `TETHER_HOME` | a directory for ledgers | the plugin data directory |
 
 ## Results
 
-From A/B runs whose protocols were committed before the runs (`experiment/RESULTS.md` has every batch, the failure analysis and the limits):
+**Tether has not been shown to improve task outcomes.** In the two batches where both arms ran at the same time on current code (Claude Haiku 5.5, a 14-step autonomous task with about 5 compactions per run, 24 runs per arm), runs passing all hidden tests were:
 
-| Setting (Claude Haiku 5.5 unless noted) | Runs passing all hidden tests, without Tether | With Tether |
+| | Without Tether | With Tether |
 |---|---|---|
-| Long autonomous run, 14 steps, about 5 compactions (m4, final code) | 6 of 12 (9 of 12 if an ambiguous return type is accepted) | **12 of 12** |
-| Same task written as prose (m4) | 4 of 6, two runs stopped after 1 and 3 of 14 steps | **5 of 6** (6 of 6 lenient) |
-| Same long task on Sonnet 5.5 (m4, about 2 compactions) | 4 of 4 | 4 of 4 |
-| Interactive session, 19 prompts, 2 compactions (m1) | 8 of 8 | 8 of 8 |
+| m5 | 9 of 12 | 8 of 12 |
+| m6 (adds the thrashing guard) | 7 of 12 | 11 of 12 |
+| Both | 16 of 24 | 19 of 24 (p = 0.52) |
+| Both, accepting a correct total returned inside an object | 17 of 24 | 21 of 24 (p = 0.29) |
 
-On the long Haiku task Tether cost 3.9% more per run and half as much per fully passing run ($0.12 against $0.24). The strict difference is significant in this batch (p = 0.014), the lenient one is not (p = 0.22), and baseline runs of the same task passed 1 of 6 and 6 of 6 in two earlier batches, so batch-to-batch variance is large. Treat this as one promising batch on one task family, not a general result. In short interactive sessions Tether adds cost and no benefit.
+Recall of the user's rules after the run was slightly higher with Tether in every autonomous batch, cost per run was about the same, and interactive sessions showed no difference at all. Earlier batches that looked like large wins did not run both arms in the same time window or ran buggy Tether code; baseline pass rates on the identical task varied from 1 of 6 to 6 of 6 between batches. `experiment/RESULTS.md` has every batch, every failure, the limits, and `experiment/results/runs.csv` every run.
+
+What Tether does today is measure, approximately: for every compaction it checks which of your constraints, listed items and prompts the summary kept (a word-level check that counts paraphrase as loss), and `/tether:report` shows it. Whether restoring what was lost changes outcomes needs a larger study (`docs/paper.md`).
 
 No run in any arm cited a file or line that does not exist, so the reference check is silent by default.
 

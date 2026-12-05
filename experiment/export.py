@@ -57,4 +57,4 @@ def main(prefixes):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or ["m1", "m2", "m3", "m4", "m4bug", "m5"])
+    main(sys.argv[1:] or sorted({d.name.split("-")[0] for d in RUNS.iterdir() if d.name.split("-")[0].startswith("m")}))
