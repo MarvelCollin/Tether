@@ -49,7 +49,7 @@ export function emptyLedger(sessionId, projectDir) {
 }
 
 const ACTIVE_WINDOW_MS = 10 * 60 * 1000
-const LOCK_WAIT_MS = 3000
+const LOCK_WAIT_MS = 8000
 const LOCK_STALE_MS = 10000
 const TMP_STALE_MS = 60000
 
@@ -75,6 +75,11 @@ function writeAtomic(path, text) {
 }
 
 function ownerIsGone(lock) {
+  try {
+    if (Date.now() - statSync(lock).mtimeMs < 1000) return false
+  } catch {
+    return false
+  }
   let pid
   try { pid = Number(readFileSync(join(lock, 'pid'), 'utf8')) } catch { return false }
   if (!pid || pid === process.pid) return false

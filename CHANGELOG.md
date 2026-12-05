@@ -8,5 +8,6 @@
 - Adaptive restore after compaction: only what the summary lost, one line when nothing is missing.
 - Permanent pins per project (`tether_pin` promote and demote), recurring pins marked across sessions.
 - File reference check and completion claim record on the final reply, both silent by default.
-- Results of two pre-registered experiments in `experiment/RESULTS.md`.
+- Restore waits until the new summary has been measured; automatic supersession removed; stricter pin and listed-item extraction; sentence-level loss checks; wider secret redaction; locks for parallel hooks and MCP tools; `TETHER_PRECOMPACT`, `TETHER_RESTORE=off` and `TETHER_TOOLS` switches for ablations.
+- Results of four experiment batches in `experiment/RESULTS.md`, including two that found no effect.
 - Experiment harness, scenario `shop`, grader and protocol.

@@ -62,7 +62,7 @@ Claude Code is the only agent with all four hook points Tether needs (verified i
 
 Alternatives: an API proxy (works for every agent, but needs the user to reroute traffic and sees no compaction events), or a skill only (a skill is more text in context, which is the failure being fixed).
 
-### D2. Node.js 18+, zero runtime dependencies
+### D2. Node.js 20+, zero runtime dependencies
 
 Hooks run on every prompt, so start-up time matters, and a dependency tree is supply-chain surface in a tool that reads every prompt. Node is the runtime most plugins in the official marketplace already assume, and `node` plus a script path works in exec form on Windows, macOS and Linux without shell quoting. The MCP server speaks JSON-RPC over stdio directly; the protocol subset Tether needs (initialize, tools/list, tools/call, ping) is small.
 
@@ -92,7 +92,7 @@ Reason: the ledger holds verbatim prompts, which can contain secrets. A `.tether
 | Every 40 tool calls without a compaction in between | `PostToolUse`, `PostToolUseFailure` (main agent only) | Active pins, items the user listed, the task prompt verbatim | 4,000 chars |
 | Before compaction | `PreCompact` | Instruction to carry active pins and listed items into the summary verbatim | 5,000 chars |
 | After compaction | `PostCompact` | Nothing. Records which pins, listed items and prompts the summary dropped | n/a |
-| After compaction | `SessionStart` (`compact`) | Adaptive (default): only what the summary dropped, or one line when nothing is missing. `TETHER_RESTORE=full`: everything, plus files edited and the last test run | 9,000 chars |
+| After compaction | `SessionStart` (`compact`) marks a restore as pending; it is delivered with the next tool result or prompt once `PostCompact` has measured the new summary (Claude Code fires `SessionStart` first) | Adaptive (default): only what the summary dropped, or one line when nothing is missing. `TETHER_RESTORE=full`: everything, plus files edited and the last test run. If no measurement arrives within 60 seconds, the full restore | 9,000 chars |
 | New session or `/clear` | `SessionStart` (`startup`, `clear`) | Permanent pins of the project, if any | small |
 
 The card is not sent on every prompt because each injected block stays in the conversation and uses context until the next compaction. Claude Code appends hook output after the cached prefix, so injection never invalidates the prompt cache (prompt caching docs, fetched 2026-12-05). `TETHER_CARD=always`, `off` or a number changes the interval; the experiment compares every prompt against every 4th.
@@ -131,6 +131,10 @@ Calibration on the long autonomous scenario found that Claude Code's summaries c
 ### D6c. Permanent pins
 
 `tether_pin` with action `promote` copies a session pin into `project-pins.json` in the project's data folder; `demote` removes it. Permanent pins load at session start and after `/clear`, and appear in the card and the restore. Promotion happens only when the user asks; the tool description says so. A session pin that matches a pin from earlier sessions of the same project (same numbers, word overlap of at least 0.6) is marked "also in N earlier sessions", which gives the user a reason to promote it.
+
+### D6d. Switches for experiments
+
+`TETHER_PRECOMPACT=off` stops the compaction instructions, `TETHER_RESTORE=off` stops the restore, `TETHER_TOOLS=off` makes the MCP server list no tools, `TETHER_ANCHOR=off` and `TETHER_CARD=off` stop anchors and cards. They exist to separate mechanisms in ablation runs.
 
 ### D7. MCP surface: two tools
 

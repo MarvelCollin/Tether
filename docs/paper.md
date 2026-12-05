@@ -10,7 +10,7 @@ Not yet for a main research track. Yes for a workshop or a new-ideas track once 
 
 1. **A measurement instrument nobody else has.** Claude Code passes each compaction summary to a `PostCompact` hook. Tether compares it with the user's constraints, listed items and prompts and records what the summary dropped, per compaction. No paper or tool in `research/related-papers.md` or `research/competitors.md` measures requirement loss at the compaction boundary in a production agent.
 2. **A clear negative result.** In interactive sessions (19 prompts, 2 compactions, 8 runs per arm) neither Claude Code's own compaction nor Tether lost anything, and Tether only added cost. Negative results on "memory tools" are rare and useful.
-3. **A long-horizon effect, with an honest caveat.** In autonomous runs with 4 to 7 compactions, baseline runs dropped explicit requirements or abandoned the task list; Tether runs did not (`experiment/RESULTS.md`). The first measurement ran a restore mechanism in a different order than described, which the replication fixes and reports.
+3. **A long-horizon signal, not yet a result.** On the final code (m4), Haiku runs with Tether passed all hidden tests 12 of 12 times against 6 of 12 without (p = 0.014 strict, 0.22 lenient), and on a prose version 5 of 6 against 4 of 6, where both failing baseline runs stopped early. Baseline pass rates on the same task varied from 1 of 6 to 6 of 6 across batches, so this needs replication on the final code before it is a claim.
 4. **A deterministic hallucination check that measured itself out of a job.** The file-reference checker fired 3 times in 41 sessions with 0 correct hits, which says something about how rarely current models fabricate file references in this setting.
 
 ## What a reviewer would reject today
@@ -52,7 +52,7 @@ Not yet for a main research track. Yes for a workshop or a new-ideas track once 
 
 ## Next steps, in order
 
-1. Finish `m3` and correct `RESULTS.md` with its numbers.
+1. Replicate m4 on the final code in a fresh batch, and run the m3 ablations again with the fixed restore.
 2. Add Sonnet runs for arms A and B on both scenarios.
 3. Build one repository-based long-horizon task the author did not write.
 4. Hand-label 30 compaction summaries for loss, compare with Tether's lexical check.

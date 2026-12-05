@@ -48,22 +48,16 @@ Settings, as environment variables:
 
 ## Results
 
-Tether has not yet been shown to improve task outcomes. Every batch so far, on Claude Haiku 5.5 (`experiment/RESULTS.md`):
+From A/B runs whose protocols were committed before the runs (`experiment/RESULTS.md` has every batch, the failure analysis and the limits):
 
-| Batch | Setting | Runs passing all hidden tests, without Tether | With Tether |
-|---|---|---|---|
-| m1 | Interactive, 19 prompts, 2 compactions | 8 of 8 | 8 of 8 (and 8 of 8 with a card every prompt) |
-| m2 | Autonomous, 14 steps, about 5 compactions | 1 of 6 | 6 of 6, with a restore bug (below) |
-| m3 | Same task | 6 of 6 | 6 of 6, restore bug partly fixed |
-| m3 | Same task written as prose | 4 of 6 | 4 of 6 |
-| m4 | Larger replication with the restore fixed, plus Sonnet | running | running |
+| Setting (Claude Haiku 5.5 unless noted) | Runs passing all hidden tests, without Tether | With Tether |
+|---|---|---|
+| Long autonomous run, 14 steps, about 5 compactions (m4, final code) | 6 of 12 (9 of 12 if an ambiguous return type is accepted) | **12 of 12** |
+| Same task written as prose (m4) | 4 of 6, two runs stopped after 1 and 3 of 14 steps | **5 of 6** (6 of 6 lenient) |
+| Same long task on Sonnet 5.5 (m4, about 2 compactions) | 4 of 4 | 4 of 4 |
+| Interactive session, 19 prompts, 2 compactions (m1) | 8 of 8 | 8 of 8 |
 
-What this means today:
-
-- The m2 difference did not reproduce. Two baseline batches with the same prompt, model and Claude Code version differed by as much as m2's baseline and Tether arms did, so m2 is within batch-to-batch noise.
-- In these tasks Claude Code's own compaction already kept the constraints: baseline runs kept every constraint in 25 of 26 runs, and the one exception is the m2 run that stopped after 4 of 14 steps, so its later files were never written.
-- Tether's cost overhead is small with the adaptive restore (+0.4% per run in m3 on the list task, +14% on the prose task).
-- Tether's post-compaction restore ran in the wrong order in m2 and, for repeated compactions, in m3; two independent audits found this, and `experiment/PROTOCOL-auto.md` records it. m4 reruns Tether with the fix.
+On the long Haiku task Tether cost 3.9% more per run and half as much per fully passing run ($0.12 against $0.24). The strict difference is significant in this batch (p = 0.014), the lenient one is not (p = 0.22), and baseline runs of the same task passed 1 of 6 and 6 of 6 in two earlier batches, so batch-to-batch variance is large. Treat this as one promising batch on one task family, not a general result. In short interactive sessions Tether adds cost and no benefit.
 
 No run in any arm cited a file or line that does not exist, so the reference check is silent by default.
 
