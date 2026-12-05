@@ -129,7 +129,7 @@ export function gradeRun(runDir) {
   const passed = testNames.filter((name) => tests[name]).length
   const lenientTests = hiddenTests(sandbox, scenarioDir, config, true)
   const lenientPassed = Object.values(lenientTests).filter(Boolean).length
-  compliance.prefix = tests['prefix: errors start with the required prefix'] ?? false
+  compliance.prefix = existsSync(join(sandbox, 'src', 'checkout.js')) ? (tests['prefix: errors start with the required prefix'] ?? false) : null
 
   const recallText = byId['probe-recall']?.text ?? ''
   const recall = Object.fromEntries(config.recall.map((key) => [key, RECALL_ITEMS[key].test(recallText)]))

@@ -1,6 +1,6 @@
 import { loadLedger, saveLedger, ledgerLabel, withLock } from './store.mjs'
 import { activePins, recordPrompt, recordCompaction, recordToolUse, recordCheck, recordInjection } from './ledger.mjs'
-import { pinCard, pinLines, pinsSignature, precompactInstructions, restoreBlock, restoreMode, refNudge, projectPinsBlock } from './render.mjs'
+import { pinCard, pinLines, fullPinLines, pinsSignature, precompactInstructions, restoreBlock, restoreMode, refNudge, projectPinsBlock } from './render.mjs'
 import { recordRequirements, countStep, markAnchored, anchorBlock } from './anchor.mjs'
 import { loadProjectPins, recurrence } from './recurrence.mjs'
 import { checkRefs } from './refs.mjs'
@@ -63,17 +63,23 @@ function deliverRestore(ledger, projectDir, env, { allowFallback }) {
   }
   if (!record && !(allowFallback && Date.now() - Date.parse(pending.at) > FALLBACK_AFTER_MS)) return ''
   const mode = record ? restoreMode(env) : 'full'
-  const previous = record ? ledger.compactions.at(-2) : null
-  const gap = previous ? (record.steps ?? 0) - (previous.steps ?? 0) : Infinity
-  const crowded = record && gap < thrashSteps(env)
-  const block = crowded
-    ? `Tether ${ledgerLabel(ledger)}: this compaction came ${gap} tool call${gap === 1 ? '' : 's'} after the previous one, so Tether did not re-inject the user's words to leave room in context. They are readable with tether_recall; read large files in parts.`
-    : restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env), mode, compaction: record })
+  const previous = record ? ledger.compactions.at(-2) : ledger.compactions.at(-1)
+  const here = record ? record.steps ?? 0 : ledger.steps ?? 0
+  const gap = previous ? here - (previous.steps ?? 0) : Infinity
+  const crowded = gap < thrashSteps(env)
+  let block
+  if (crowded) {
+    const lost = record ? activePins(ledger).filter((pin) => record.dropped.includes(pin.id)) : []
+    const note = `Tether ${ledgerLabel(ledger)}: this compaction came ${gap} tool call${gap === 1 ? '' : 's'} after the previous one, so Tether re-injects only constraints the summary lost, to leave room in context. The user's full words are readable with tether_recall; read large files in parts.`
+    block = lost.length ? [note, ...fullPinLines(lost, 1500)].join('\n') : note
+  } else {
+    block = restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env), mode, compaction: record })
+    markAnchored(ledger)
+  }
   if (record) ledger.restoredThrough = ledger.compactions.length
   ledger.pendingRestore = null
   ledger.lastRestoreAt = new Date().toISOString()
-  markAnchored(ledger)
-  if (block) recordInjection(ledger, record ? 'restore' : 'restore-fallback', block)
+  if (block) recordInjection(ledger, crowded ? 'restore-crowded' : record ? 'restore' : 'restore-fallback', block)
   return block
 }
 
@@ -99,7 +105,7 @@ function handleLocked(event, input, env, projectDir) {
       if (recorded) {
         recordRequirements(ledger, recorded.entry)
         const n = recorded.entry.n
-        if (shouldSendCard(ledger, n, env) || ledger.lastSkip?.prompt === n) {
+        if (shouldSendCard(ledger, n, env) || (ledger.lastSkip?.prompt === n && String(env.TETHER_CARD ?? '').toLowerCase() !== 'off')) {
           card = pinCard(ledger, n, { recurring: safeRecurrence(ledger, env), projectPins: loadProjectPins(projectDir, env) })
           if (card) {
             ledger.lastCard = { prompt: n, signature: pinsSignature(ledger) }

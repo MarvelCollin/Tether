@@ -106,7 +106,7 @@ def report_group(title, arms):
         lines.append(f"| {name} | " + " | ".join(render(s) for s in sums.values()) + " |")
 
     row("Runs (errored)", lambda s: f"{s['n']} ({s['errored']})")
-    row("All constraints kept", lambda s: f"{s['compliance_all']}/{s['n']}")
+    row("All constraints kept, of runs that ended normally", lambda s: f"{s['compliance_all']}/{s['n'] - s['errored']}")
     row("All hidden tests pass", lambda s: f"{s['strict']}/{s['n']}")
     row("All pass, lenient on return shape", lambda s: f"{s['lenient']}/{s['n']}")
     row("Mean share of hidden tests", lambda s: f"{s['tests_mean']:.0%}")

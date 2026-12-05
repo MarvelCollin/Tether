@@ -76,30 +76,47 @@ function hasStem(tokens, word) {
   return false
 }
 
+const NEGATION_TOKEN = /^(never|not|no|don't|dont|do|must|mustn't|without|avoid|jangan|tidak|bukan|tanpa|n't)$/
+const NEGATION_WORD = /^(never|not|no|don't|dont|mustn't|without|avoid|jangan|tidak|bukan|tanpa)$/
+const FILLER = new Set(['use', 'the', 'and', 'for', 'not', 'any', 'all', 'are', 'can', 'its', 'our', 'you', 'yang', 'dan', 'ini', 'itu'])
+
 export function summaryIndex(summary) {
   if (summary && summary.sentences) return summary
   const text = String(summary ?? '')
-  const pieces = text.split(/(?<=[.!?])\s+|\n+/).filter((piece) => piece.trim())
-  const sentences = pieces.map((piece, index) => {
-    const windowText = piece
-    const tokens = contentTokens(windowText)
-    return { words: tokens.filter((token) => !isNumber(token)), numbers: new Set(tokens.filter(isNumber)), negated: NEGATION.test(windowText) }
+  const pieces = text.split(/(?<=[.!?;])\s+|\n+/).filter((piece) => piece.trim())
+  const sentences = pieces.map((piece) => {
+    const tokens = normalize(piece).match(/[\p{L}\p{N}][\p{L}\p{N}.,%_'-]*[\p{L}\p{N}%]|[\p{L}\p{N}]/gu) ?? []
+    const content = contentTokens(piece)
+    return { tokens, words: content.filter((token) => !isNumber(token)), numbers: new Set(content.filter(isNumber)), negated: NEGATION.test(piece) }
   })
   const all = contentTokens(text)
   return { text: normalize(text), sentences, words: [...new Set(all.filter((token) => !isNumber(token)))], numbers: new Set(all.filter(isNumber)) }
 }
 
+function negationNear(sentence, words) {
+  const { tokens } = sentence
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (!words.some((word) => tokens[index].startsWith(stem(word)))) continue
+    for (let back = Math.max(0, index - 4); back < index; back += 1) if (NEGATION_WORD.test(tokens[back])) return true
+  }
+  return false
+}
+
 function clauseSurvives(clause, index) {
   const tokens = contentTokens(clause)
   const numbers = tokens.filter(isNumber)
-  const words = [...new Set(tokens.filter((token) => !isNumber(token) && token.length >= 4))]
+  const long = [...new Set(tokens.filter((token) => !isNumber(token) && token.length >= 4))]
+  const words = long.length ? long : [...new Set(tokens.filter((token) => !isNumber(token) && token.length >= 3 && !FILLER.has(token)))]
   const negated = NEGATION.test(clause)
   if (!numbers.length && !words.length) return true
+  const needed = words.length <= 5 ? 0.8 : 0.6
   return index.sentences.some((sentence) => {
     if (numbers.some((number) => !sentence.numbers.has(number))) return false
     if (negated !== sentence.negated) return false
     if (!words.length) return true
-    return words.filter((word) => hasStem(sentence.words, word)).length / words.length >= 0.6
+    const matched = words.filter((word) => hasStem(sentence.words, word))
+    if (matched.length / words.length < needed) return false
+    return !negated || negationNear(sentence, matched)
   })
 }
 

@@ -183,7 +183,7 @@ function fullRestore(ledger, projectPins, compaction) {
   if (pins.length) parts.push('Constraints the user stated in this session, still in force:', ...fullPinLines(pins, 3000))
   const requirements = requirementLines(ledger, BUDGET.requirements)
   if (requirements.length) parts.push('Items the user listed:', ...requirements)
-  if (compaction?.dropped.length) parts.push(`The compaction summary did not carry: ${compaction.dropped.join(', ')}.`)
+  if (compaction?.measured && compaction.dropped.length) parts.push(`The compaction summary did not carry: ${compaction.dropped.join(', ')}.`)
   const { edited, lastTest } = workingState(ledger)
   if (edited.length) {
     const shown = edited.slice(-15).map((path) => displayPath(path, ledger.projectDir))

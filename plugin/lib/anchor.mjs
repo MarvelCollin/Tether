@@ -20,7 +20,7 @@ export function extractRequirements(prompt) {
   let block = []
   let lead = ''
   const flush = () => {
-    const isChoice = /\?\s*$/.test(lead) && /\b(which|prefer|choose|pick|or|better|pilih|mana|atau)\b/i.test(lead)
+    const isChoice = (/\?\s*$/.test(lead) && /\b(which|prefer|choose|pick|or|better|think|opinion|thoughts|pilih|mana|atau|pendapat)\b/i.test(lead)) || /^(?:options|choices|alternatives|approaches|ideas|pilihan|opsi)\b[^\n]{0,40}:?\s*$/i.test(lead)
     if (block.length && !isChoice) items.push(...block)
     block = []
   }

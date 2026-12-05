@@ -70,13 +70,16 @@ function saveProjectPins(projectDir, pins, env) {
   const path = projectPinsPath(projectDir, env)
   mkdirSync(projectDirOf(projectDir, env), { recursive: true })
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
-  writeFileSync(tmp, JSON.stringify(pins, null, 2), 'utf8')
+  writeFileSync(tmp, JSON.stringify(pins, null, 2), { encoding: 'utf8', mode: 0o600 })
   renameSync(tmp, path)
 }
 
+const sentenceKey = (text) => String(text).toLowerCase().replace(/\s+/g, ' ').replace(/^[\s\-*•\d.)]+/, '').replace(/[\s.!?]+$/, '').trim()
+
 function inUserWords(ledger, text) {
-  const wanted = String(text).toLowerCase().replace(/\s+/g, ' ').replace(/[.!?]+$/, '').trim()
-  return ledger.prompts.some((entry) => entry.text.toLowerCase().replace(/\s+/g, ' ').includes(wanted))
+  const wanted = sentenceKey(text)
+  if (!wanted) return false
+  return ledger.prompts.some((entry) => entry.text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => sentenceKey(sentence) === wanted))
 }
 
 export function promote(ledger, pinId, env = process.env) {

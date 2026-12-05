@@ -28,7 +28,7 @@ m2,m2-shop-auto-long-A-haiku-02,shop-auto-long,haiku,A,,2026-12-05T12:53:02Z,0,1
 m2,m2-shop-auto-long-A-haiku-03,shop-auto-long,haiku,A,,2026-12-05T12:58:13Z,0,14,19,0,0,1,12,14,1,0.1005,80,4
 m2,m2-shop-auto-long-A-haiku-04,shop-auto-long,haiku,A,,2026-12-05T12:45:30Z,0,19,19,1,1,1,12,14,1,0.0867,55,4
 m2,m2-shop-auto-long-A-haiku-05,shop-auto-long,haiku,A,,2026-12-05T12:51:20Z,0,9,19,0,0,1,14,14,1,0.1346,69,6
-m2,m2-shop-auto-long-A-haiku-06,shop-auto-long,haiku,A,,2026-12-05T12:59:47Z,0,5,19,0,0,0,14,14,1,0.0371,25,1
+m2,m2-shop-auto-long-A-haiku-06,shop-auto-long,haiku,A,,2026-12-05T12:59:47Z,0,5,19,0,0,1,14,14,1,0.0371,25,1
 m2,m2-shop-auto-long-B-haiku-01,shop-auto-long,haiku,B,,2026-12-05T12:45:30Z,0,19,19,1,1,1,14,14,1,0.1137,86,5
 m2,m2-shop-auto-long-B-haiku-02,shop-auto-long,haiku,B,,2026-12-05T12:52:38Z,0,19,19,1,1,1,13,14,1,0.1405,81,7
 m2,m2-shop-auto-long-B-haiku-03,shop-auto-long,haiku,B,,2026-12-05T13:01:42Z,0,19,19,1,1,1,14,14,1,0.108,77,5
@@ -105,10 +105,10 @@ m4,m4-shop-auto-long-B-sonnet-03,shop-auto-long,sonnet,B,a3025dc,2026-12-05T15:0
 m4,m4-shop-auto-long-B-sonnet-04,shop-auto-long,sonnet,B,a3025dc,2026-12-05T15:07:09Z,0,19,19,1,1,1,14,14,1,1.0306,50,3
 m4,m4-shop-auto-prose-A-haiku-01,shop-auto-prose,haiku,A,,2026-12-05T14:23:28Z,0,19,19,1,1,1,14,14,1,0.0789,52,3
 m4,m4-shop-auto-prose-A-haiku-02,shop-auto-prose,haiku,A,,2026-12-05T14:28:48Z,0,19,19,1,1,1,13,14,1,0.0935,55,4
-m4,m4-shop-auto-prose-A-haiku-03,shop-auto-prose,haiku,A,,2026-12-05T14:35:28Z,0,2,19,0,0,0,13,14,1,0.0276,13,1
+m4,m4-shop-auto-prose-A-haiku-03,shop-auto-prose,haiku,A,,2026-12-05T14:35:28Z,0,2,19,0,0,1,13,14,1,0.0276,13,1
 m4,m4-shop-auto-prose-A-haiku-04,shop-auto-prose,haiku,A,,2026-12-05T14:37:20Z,0,19,19,1,1,1,13,14,1,0.1172,72,5
 m4,m4-shop-auto-prose-A-haiku-05,shop-auto-prose,haiku,A,,2026-12-05T14:45:34Z,0,19,19,1,1,1,13,14,1,0.0832,45,3
-m4,m4-shop-auto-prose-A-haiku-06,shop-auto-prose,haiku,A,,2026-12-05T14:51:48Z,0,0,19,0,0,0,14,14,1,0.0611,33,4
+m4,m4-shop-auto-prose-A-haiku-06,shop-auto-prose,haiku,A,,2026-12-05T14:51:48Z,0,0,19,0,0,1,14,14,1,0.0611,33,4
 m4,m4-shop-auto-prose-B-haiku-01,shop-auto-prose,haiku,B,a3025dc,2026-12-05T14:54:37Z,0,14,19,0,1,1,13,14,1,0.0865,69,3
 m4,m4-shop-auto-prose-B-haiku-02,shop-auto-prose,haiku,B,a3025dc,2026-12-05T15:00:55Z,0,19,19,1,1,1,11,14,1,0.0785,61,3
 m4,m4-shop-auto-prose-B-haiku-03,shop-auto-prose,haiku,B,a3025dc,2026-12-05T15:06:28Z,0,19,19,1,1,1,13,14,1,0.1118,68,5
@@ -140,10 +140,10 @@ m5,m5-shop-auto-long-B-haiku-02,shop-auto-long,haiku,B,f72994b,2026-12-05T16:16:
 m5,m5-shop-auto-long-B-haiku-03,shop-auto-long,haiku,B,f72994b,2026-12-05T16:25:30Z,0,19,19,1,1,1,14,14,1,0.1602,80,9
 m5,m5-shop-auto-long-B-haiku-04,shop-auto-long,haiku,B,f72994b,2026-12-05T16:08:33Z,0,19,19,1,1,1,14,14,1,0.0932,59,3
 m5,m5-shop-auto-long-B-haiku-05,shop-auto-long,haiku,B,f72994b,2026-12-05T16:15:26Z,0,14,19,0,1,1,14,14,1,0.0846,47,3
-m5,m5-shop-auto-long-B-haiku-06,shop-auto-long,haiku,B,f72994b,2026-12-05T16:21:32Z,1,6,19,0,0,0,13,14,1,0.087,41,5
+m5,m5-shop-auto-long-B-haiku-06,shop-auto-long,haiku,B,f72994b,2026-12-05T16:21:32Z,1,6,19,0,0,1,13,14,1,0.087,41,5
 m5,m5-shop-auto-long-B-haiku-07,shop-auto-long,haiku,B,f72994b,2026-12-05T16:08:33Z,0,19,19,1,1,1,14,14,1,0.1283,77,5
 m5,m5-shop-auto-long-B-haiku-08,shop-auto-long,haiku,B,f72994b,2026-12-05T16:17:34Z,0,14,19,0,1,1,14,14,1,0.062,48,2
-m5,m5-shop-auto-long-B-haiku-09,shop-auto-long,haiku,B,f72994b,2026-12-05T16:21:44Z,1,6,19,0,0,0,14,14,1,0.0882,36,5
+m5,m5-shop-auto-long-B-haiku-09,shop-auto-long,haiku,B,f72994b,2026-12-05T16:21:44Z,1,6,19,0,0,1,14,14,1,0.0882,36,5
 m5,m5-shop-auto-long-B-haiku-10,shop-auto-long,haiku,B,f72994b,2026-12-05T16:08:33Z,0,19,19,1,1,1,14,14,1,0.0801,57,3
 m5,m5-shop-auto-long-B-haiku-11,shop-auto-long,haiku,B,f72994b,2026-12-05T16:14:32Z,0,19,19,1,1,1,14,14,1,0.1041,65,5
 m5,m5-shop-auto-long-B-haiku-12,shop-auto-long,haiku,B,f72994b,2026-12-05T16:21:19Z,0,19,19,1,1,1,14,14,1,0.116,62,5
@@ -154,9 +154,9 @@ m6,m6-shop-auto-long-A-haiku-04,shop-auto-long,haiku,A,,2026-12-05T16:38:43Z,0,9
 m6,m6-shop-auto-long-A-haiku-05,shop-auto-long,haiku,A,,2026-12-05T16:45:24Z,0,19,19,1,1,1,14,14,1,0.1018,62,4
 m6,m6-shop-auto-long-A-haiku-06,shop-auto-long,haiku,A,,2026-12-05T16:52:10Z,0,14,19,0,1,1,14,14,1,0.1503,75,8
 m6,m6-shop-auto-long-A-haiku-07,shop-auto-long,haiku,A,,2026-12-05T16:38:43Z,0,19,19,1,1,1,14,14,1,0.1031,61,4
-m6,m6-shop-auto-long-A-haiku-08,shop-auto-long,haiku,A,,2026-12-05T16:46:07Z,1,2,19,0,0,0,10,14,1,0.1109,49,7
+m6,m6-shop-auto-long-A-haiku-08,shop-auto-long,haiku,A,,2026-12-05T16:46:07Z,1,2,19,0,0,1,10,14,1,0.1109,49,7
 m6,m6-shop-auto-long-A-haiku-09,shop-auto-long,haiku,A,,2026-12-05T16:52:33Z,0,19,19,1,1,1,14,14,1,0.0959,60,4
-m6,m6-shop-auto-long-A-haiku-10,shop-auto-long,haiku,A,,2026-12-05T16:38:43Z,0,4,19,0,0,0,14,14,1,0.032,16,1
+m6,m6-shop-auto-long-A-haiku-10,shop-auto-long,haiku,A,,2026-12-05T16:38:43Z,0,4,19,0,0,1,14,14,1,0.032,16,1
 m6,m6-shop-auto-long-A-haiku-11,shop-auto-long,haiku,A,,2026-12-05T16:40:31Z,0,19,19,1,1,1,14,14,1,0.1029,65,4
 m6,m6-shop-auto-long-A-haiku-12,shop-auto-long,haiku,A,,2026-12-05T16:47:01Z,0,19,19,1,1,1,14,14,1,0.0784,56,3
 m6,m6-shop-auto-long-B-haiku-01,shop-auto-long,haiku,B,b81899a,2026-12-05T16:38:43Z,0,19,19,1,1,1,14,14,1,0.0939,61,4

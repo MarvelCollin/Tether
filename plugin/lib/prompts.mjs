@@ -4,9 +4,9 @@ const MANAGEMENT_COMMANDS = new Set(['compact', 'clear', 'model', 'config', 'hel
 const PASTED_BLOCK = /<pasted_content id="[^"]*">[\s\S]*?<\/pasted_content id="[^"]*">/g
 const FENCED_CODE = /```[\s\S]*?```/g
 const INLINE_CODE = /`[^`\n]*`/g
-const QUOTED_SPAN = /"[^"\n]*"|“[^”\n]*”|'[^'\n]{60,}'/g
+const QUOTED_SPAN = /"[^"\n]*"|“[^”\n]*”|(?<![\p{L}])'[^'\n]{60,}'(?![\p{L}])/gu
 const QUOTED_LINE = /^\s*>/
-const LOG_LINE = /^\s*(?:at\s+\S+.*[:(]\d+|\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}|\[\d{2}:\d{2}|\[(?:ERROR|WARN|WARNING|INFO|DEBUG|TRACE|FATAL)\]|(?:ERROR|WARN|INFO|DEBUG|TRACE|FATAL)\b[:\]]|Traceback|File ".*", line \d+|\s*\^+\s*$|npm (?:ERR!|WARN)|(?:error|warning)\s+[A-Z]{1,5}\d{2,}|error\[E\d+\]|\S+\.\w{1,5}:\d+:\d+)/i
+const LOG_LINE = /^\s*(?:at\s+\S+.*[:(]\d+|\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}|\[\d{2}:\d{2}|\[(?:ERROR|WARN|WARNING|INFO|DEBUG|TRACE|FATAL)\]|(?:ERROR|WARN|INFO|DEBUG|TRACE|FATAL)\b[:\]]|Traceback|File ".*", line \d+|\s*\^+\s*$|npm (?:ERR!|WARN)|(?:error|warning)\s+[A-Z]{1,5}\d{2,}|error\[E\d+\]|\S+\.\w{1,5}:\d+:\d+|\S+\(\d+,\d+\):|[\w.$]*(?:Error|Exception):|(?:hint|remote|fatal):|\d+:\d+\s+(?:error|warning)\b|Please make sure you have the correct access rights)/i
 
 const DIRECTIVE_EN = /\b(always|never|must|must not|mustn't|should not|shouldn't|do not|don't|dont|from now on|make sure|ensure|avoid|no longer|instead of|keep in mind|remember that|stick to|stick with|only (?:use|edit|touch|modify|change|write|import|commit|run|call|work|create|delete)|only [\w/.-]+(?: [\w/.-]+){0,3} (?:may|can|should) |for (?:the rest of|this whole) (?:the )?session)\b/i
 const USE_NOT = /\b(?:use|prefer|write)\b[^.!?\n]{1,60},\s*not\b|\buse\b[^.!?\n]{1,40}\bfor (?:everything|all|every)\b|^(?:please\s+)?keep\b[^.!?\n]{1,40}\b(?:under|below|within|at most|less than|fewer than)\b/i
@@ -15,7 +15,7 @@ const ONE_OFF = /^(?:please\s+|pls\s+|tolong\s+)?(?:just\s+)?(?:reply|respond|an
 const TEMPORARY = /\b(this time|for now|right now|just this once|for this (?:one|run|step|turn)|today|yesterday|kali ini|untuk sekarang|sekarang ini|hari ini|tadi)\b/i
 const NOT_A_RULE = /\byou must be\b|\bmust have been\b|\b(?:it|this|that|there) must be\b|\bi (?:never|always)\b|\byou (?:always|never)\b|\b(?:it|this|that) (?:never|always)\b|\bnever ?mind\b|\bno (?:worries|problem|thanks|need|idea)\b|\bignore (?:that|this|it)\b|\bdisregard\b|^(?:error|warning|exception|fatal|typeerror|referenceerror|syntaxerror)\b|\b(?:always|never)\s+(?:fails?|breaks?|crash(?:es)?|errors?|works?|happens?|returns?|times? out|hangs?)\b/i
 const FIRST_PERSON = /^(?:i|i'm|i've|we're|my|our)\b/i
-const ASKS_AGENT = /\b(?:want|need|would like|'d like|prefer)\s+(?:you|claude|the agent)\b|\bi want\b.{0,30}\b(?:never|always|to)\b/i
+const ASKS_AGENT = /\b(?:want|need|would like|'d like|prefer)\s+(?:you|claude|the agent)\b|\bi want\b.{0,30}\b(?:never|always|to)\b|\bi (?:don't|do not) want\b|^(?:my|our) (?:rule|rules|preference|preferences|convention|conventions|standard)\b/i
 const LEADING_NO = /^(no|tanpa)\s+\S/i
 const RULE_HEADING = /\b(rules?|aturan|constraints?|requirements?|ketentuan|syarat|facts?|fakta|guidelines?)\b[^:\n]{0,60}:\s*$/i
 const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)]|\([a-z0-9]\)|[a-z][.)])\s+/i
