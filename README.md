@@ -17,7 +17,7 @@ It is built from a study of about 4,300 Claude Code issues and 1,900 Cursor foru
 
 ## Install
 
-Requires Claude Code 2.1.323 or later and Node.js 18 or later on `PATH`.
+Requires Claude Code 2.1.323 or later and Node.js 20 or later on `PATH`. Without `node` on `PATH` every hook fails with a command-not-found error; check with `node --version` before installing.
 
 ```
 /plugin marketplace add MarvelCollin/Tether

@@ -31,7 +31,7 @@ const { values } = parseArgs({
 
 function sh(command, args, options) {
   return new Promise((resolvePromise) => {
-    const child = spawn(command, args, options)
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], ...options })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk) => { stdout += chunk })

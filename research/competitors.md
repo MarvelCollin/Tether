@@ -48,7 +48,7 @@ Tether competes on the five gaps in section 3 and composes with the rest instead
 1. Keep capture automatic and verbatim (done), and add a requirement list taken from numbered and bulleted items in the user's prompts, so a long spec survives as items, not as a paraphrase.
 2. Keep the per-compaction loss receipt (done) and surface it in the restore block and `/tether:report` (done).
 3. Add step-based anchoring: every N tool calls in a run, re-inject the active constraints and the task prompt, cache-safe and budgeted. Reset the counter after a post-compaction restore.
-4. Keep deterministic reference checks (done; one true positive and one false positive in calibration, the false positive fixed).
+4. Keep deterministic reference checks, but silent: in 41 sessions the nudge fired 3 times and was wrong every time, and no session produced a genuinely false reference (`experiment/RESULTS.md`).
 5. Run and publish a long-horizon autonomous experiment: one large task prompt, auto-compaction forced several times with `CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000`, hidden tests, recall and fabrication probes, cost per successful run, against a no-plugin baseline.
 6. Work alongside `/goal`, Ralph, planning-with-files and stalegreen: Tether does not block stopping, does not own task state, and does not rewrite commands, so it does not fight them.
 7. Learn from their fixed bugs: measure hook latency on Windows (one Node process per event, no shell), and always send model-facing text as `additionalContext`.

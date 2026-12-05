@@ -5,9 +5,11 @@
   "description": "Keeps user constraints in force across context compaction and checks agent file references against disk.",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=18.18" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "test": "node --test \"plugin/test/*.test.mjs\"",
+    "test": "node scripts/run-tests.mjs",
     "validate": "claude plugin validate ./plugin && claude plugin validate ."
   }
 }

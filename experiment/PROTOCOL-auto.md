@@ -69,3 +69,15 @@ An independent audit of the plugin and of `m2` found that Claude Code fires `Ses
 | B | `shop-auto-prose` | all, defaults |
 
 `shop-auto-prose` states the same rules, facts and 14 steps as paragraphs, so Tether extracts no listed items from it. Grading as in `m2`, strict and lenient both reported. Hypotheses: B beats A on runs passing all hidden tests in both scenarios (replication); D alone accounts for most of B's effect if the compaction instructions are the mechanism, E alone if the restore and recall are. Pooled with `m2` arm A where conditions match (same scenario, model, Claude Code version), reported separately as well.
+
+## 9. `m3` outcome and the larger `m4`, written before `m4` runs
+
+`m3` did not reproduce `m2`'s effect: on `shop-auto-long` arm A passed all hidden tests in 6 of 6 runs (1 of 6 in `m2`), B in 6 of 6, D in 4 of 6, E in 5 of 6 (one run ended with Claude Code's "Autocompact is thrashing" error); on `shop-auto-prose` A and B both passed in 4 of 6. Tether's recall was slightly higher in both scenarios and its cost overhead fell to 0.4% on `shop-auto-long`. With 6 runs per arm none of this separates arms, so `m4` adds runs instead of choosing between `m2` and `m3`:
+
+| Model | Scenario | Arms | Runs per arm |
+|---|---|---|---|
+| Haiku 5.5 | `shop-auto-long` | A, B | 12 |
+| Haiku 5.5 | `shop-auto-prose` | A, B | 6 |
+| Sonnet 5.5 | `shop-auto-long` | A, B | 4 |
+
+Primary analysis: runs passing all hidden tests, A against B, per model and scenario, with `m2`, `m3` and `m4` pooled for Haiku where the plugin version matches (`m3` and `m4` only for B, since `m2` B ran the restore-order bug) and reported separately. Secondary: recall items, cost per run, cost per fully passing run, compactions, and Claude Code errors such as compaction thrashing. The harness no longer leaves stdin open, which removes a 3-second wait per turn in every arm.
