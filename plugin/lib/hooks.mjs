@@ -86,7 +86,7 @@ function deliverRestore(ledger, projectDir, env, { allowFallback }) {
     const lostFailures = lostFrom(openFailures(ledger), record?.droppedFailures).slice(-5)
     const scope = record ? 'only the constraints, corrections, items for later and failing commands the summary lost' : 'the open constraints, corrections, items for later and failing commands in short form, because the summary could not be checked'
     const note = `Tether ${ledgerLabel(ledger)}: this compaction came ${gap} tool call${gap === 1 ? '' : 's'} after the previous one, so Tether re-injects ${scope}, to leave room in context. The user's full words are readable with tether_recall; read large files in parts.`
-    block = fitLines([note, ...(lost.length ? fullPinLines(lost, 1500) : []), ...lostLater.map(laterLine), ...(lostFailures.length ? [FAILURES_HEADING, ...lostFailures.map(failureLine)] : [])], CROWDED_BUDGET)
+    block = fitLines([note, ...(lost.length ? fullPinLines(lost, 1500) : []), ...(lostLater.length ? ['Things the user asked to be done later, still open, in the user\'s words:', ...lostLater.map(laterLine)] : []), ...(lostFailures.length ? [FAILURES_HEADING, ...lostFailures.map(failureLine)] : [])], CROWDED_BUDGET)
     if (record) restored = countRestored(block, ledger, record)
   } else {
     const built = buildRestore(ledger, { projectPins: loadProjectPins(projectDir, env), mode, compaction: record })

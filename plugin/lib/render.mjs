@@ -169,6 +169,8 @@ export function buildRestore(ledger, { projectPins = [], mode = 'adaptive', comp
 export const CUT_NOTE = 'More restored lines did not fit; they stay readable with tether_recall and tether_pin list.'
 
 export function fitLines(lines, budget) {
+  const whole = lines.join('\n')
+  if (whole.length <= budget) return whole
   const kept = []
   let used = 0
   for (const line of lines) {

@@ -15,6 +15,7 @@ const QUIET_EXIT_ONE = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'diff', 'c
 const MAX_RAW_COMMAND = 4000
 const MAX_RAW_ERROR = 20000
 const LEADING_STEP = /^\s*(?:(?:cd|chdir|pushd|set-location|push-location|sl)\s+(?:-(?:literal)?path\s+)?(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;|\|\|)\s*|if\s*\(\s*\$\?\s*\)\s*\{\s*)+/i
+const NEVER_FAILS = new Set(['echo', 'printf', 'true', 'write-host', 'write-output', ':'])
 const WRAPPER = /^(?:sudo|env|nice|time|command|exec|&|npx|call)$/i
 const CONTROL = /\u001b\[[0-9;?]*[ -\/]*[@-~]|[\u0000-\u0008\u000b-\u001f\u007f]/g
 
@@ -72,12 +73,17 @@ function commandKey(command) {
   return normalize(mainCommand(command)).slice(0, MAX_COMMAND_CHARS)
 }
 
-function program(command) {
-  const segment = mainCommand(command).split(/\|\||&&|;/).at(-1).split('|').at(-1).trim()
-  const words = (segment.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((word) => word.replace(/^["']|["']$/g, '')).filter((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))
+function segmentProgram(segment) {
+  const words = (segment.split(/\|\||;/).at(-1).split('|').at(-1).trim().match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((word) => word.replace(/^["']|["']$/g, '')).filter((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))
   while (words.length > 1 && WRAPPER.test(words[0])) words.shift()
   const name = (words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase()
   return name === 'git' && /^(?:grep|diff)$/.test(words[1] ?? '') ? `git ${words[1]}` : name
+}
+
+function program(command) {
+  const steps = mainCommand(command).split('&&').map(segmentProgram)
+  while (steps.length > 1 && NEVER_FAILS.has(steps.at(-1))) steps.pop()
+  return steps.at(-1) ?? ''
 }
 
 export function errorLine(error) {

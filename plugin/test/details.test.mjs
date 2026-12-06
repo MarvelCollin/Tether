@@ -359,3 +359,36 @@ test('more cli passwords are redacted', async () => {
     assert.equal(redact(text).includes(secret), false, text)
   }
 })
+
+test('round 3 audit cases: cut keys, numbers before a full stop, exact fits, headings, quiet steps before echo', async () => {
+  const { redact } = await import('../lib/redact.mjs')
+  const { fitLines } = await import('../lib/render.mjs')
+  const { isQuietFailure } = await import('../lib/details.mjs')
+  const key = `-----BEGIN RSA PRIVATE KEY-----\n${'MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n'.repeat(50)}-----END RSA PRIVATE KEY-----`
+  const ledger = emptyLedger('s', project)
+  recordPrompt(ledger, `${'log line with nothing secret in it\n'.repeat(560)}${key}`)
+  assert.doesNotMatch(JSON.stringify(ledger), /MIIEowIBAAKCAQEA/)
+  assert.doesNotMatch(redact('-----BEGIN PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgO'), /MIIEow/)
+
+  assert.equal(isCorrection('No, use port 8080. At the end, update the README.'), true)
+  assert.deepEqual(extractDeferred('No, use port 8080. At the end, update the README.'), ['At the end, update the README.'])
+  assert.deepEqual(extractDeferred('Wrong, the timeout must be 30. At the end, run the full test suite.'), ['At the end, run the full test suite.'])
+  assert.equal(isCorrection("Undo isn't needed, the change is fine."), false)
+  assert.equal(isCorrection('Bukan salahmu, tadi spesifikasinya memang keliru. Lanjut saja.'), false)
+  assert.deepEqual(extractDeferred('README nya ntar gw aja yg update, lu fokus ke API'), [])
+
+  assert.equal(fitLines(['a'.repeat(50), 'b'.repeat(50)], 101), `${'a'.repeat(50)}\n${'b'.repeat(50)}`)
+  assert.equal(isQuietFailure('diff a.txt b.txt && echo same', 'Exit code 1\n1c1'), true)
+  assert.equal(isQuietFailure('npm test && echo done', 'Exit code 1\nError: boom'), false)
+
+  const session = 'crowded-heading-01'
+  const guard = { TETHER_THRASH_STEPS: '8' }
+  hook('UserPromptSubmit', { prompt: 'Never use semicolons. At the end, update the README.' }, session, guard)
+  hook('SessionStart', { source: 'compact' }, session, guard)
+  hook('PostCompact', { trigger: 'auto', compact_summary: 'Working.' }, session, guard)
+  hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, guard)
+  hook('SessionStart', { source: 'compact' }, session, guard)
+  hook('PostCompact', { trigger: 'auto', compact_summary: 'Working.' }, session, guard)
+  const crowded = contextOf(hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, guard))
+  assert.match(crowded, /Things the user asked to be done later, still open, in the user's words:\n- L1 /)
+})
