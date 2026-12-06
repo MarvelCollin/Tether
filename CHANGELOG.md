@@ -14,6 +14,7 @@
 - Restores drop whole lines that do not fit instead of cutting the last one, and count only lines they sent. The restore after a crowded compaction is capped at 2,500 characters and ten items for later, and one with no summary re-injects the open items in short form. `TETHER_RESTORE=full` is shown in `/tether:report` as a full restore.
 - Failing commands: PowerShell location prefixes, `if ($?) { }`, `sudo`, quoted program paths, `git grep` and `git diff --exit-code` are handled, and the last command of a pipe decides whether exit 1 is quiet; `echo` after `&&` does not hide a quiet `diff`. Very long prompts are cut before redaction, and a private key cut off by that limit is still redacted.
 - Redaction also covers `sqlcmd -P`, `aws configure set` secrets, `ConvertTo-SecureString` plain text and `net use /user:`. A lock counts as stale after 30 seconds, above the longest hook timeout.
+- Pins Claude adds with `tether_pin` are listed under their own heading, not under the user's constraints. Questions, conditionals and approvals that mention a change ("If you broke something, tell me.") are not corrections. Redaction covers PGP key blocks, Azure account keys and Discord webhooks.
 - Live delivery check in `experiment/results/live-0.2.0.md`.
 
 ## 0.1.0 (unreleased)

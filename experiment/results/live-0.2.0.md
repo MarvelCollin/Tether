@@ -1,6 +1,6 @@
 # Live check of 0.2.0 delivery
 
-Date: 2026-12-06. Claude Code 2.1.332, `claude -p --model sonnet` (Claude Sonnet 5.5), plugin loaded with `--plugin-dir` from the working tree of the commit that adds this file (after the third audit). One session, five turns, in an empty git repository holding `fail.js`, a script that prints `Error: database connection refused on port 5432` and exits 1. `TETHER_HOME` pointed at a scratch directory.
+Date: 2026-12-06. Claude Code 2.1.332, `claude -p --model sonnet` (Claude Sonnet 5.5), plugin loaded with `--plugin-dir` from the working tree that became commit 0e6a746 (after the third audit). The raw stream and ledger are not committed because they hold local paths; the quotes below are copied from them. One session, five turns, in an empty git repository holding `fail.js`, a script that prints `Error: database connection refused on port 5432` and exits 1. `TETHER_HOME` pointed at a scratch directory.
 
 This checks the delivery path only: that each hook fires, records, restores and notifies as designed, against the real Claude Code. It does not measure whether outcomes improve.
 

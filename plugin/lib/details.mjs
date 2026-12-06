@@ -80,10 +80,9 @@ function segmentProgram(segment) {
   return name === 'git' && /^(?:grep|diff)$/.test(words[1] ?? '') ? `git ${words[1]}` : name
 }
 
-function program(command) {
+function quietSteps(command) {
   const steps = mainCommand(command).split('&&').map(segmentProgram)
-  while (steps.length > 1 && NEVER_FAILS.has(steps.at(-1))) steps.pop()
-  return steps.at(-1) ?? ''
+  return steps.some((step) => QUIET_EXIT_ONE.has(step)) && steps.every((step) => QUIET_EXIT_ONE.has(step) || NEVER_FAILS.has(step))
 }
 
 export function errorLine(error) {
@@ -100,7 +99,7 @@ function exitCode(error) {
 
 export function isQuietFailure(command, error) {
   const code = exitCode(error)
-  if (code === 1 && QUIET_EXIT_ONE.has(program(command))) return true
+  if (code === 1 && quietSteps(command)) return true
   return code !== null && !errorLine(error)
 }
 

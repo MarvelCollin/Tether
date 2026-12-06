@@ -76,17 +76,23 @@ export function pinsSignature(ledger) {
   return [...activePins(ledger).map((pin) => `${pin.id}:${pin.text}`), ...openLater(ledger).map((item) => item.id)].join('\n')
 }
 
+const AGENT_HEADING = "Constraints Claude added with tether_pin, not the user's words:"
+
+const userPins = (pins) => pins.filter((pin) => pin.source !== 'agent')
+const agentPins = (pins) => pins.filter((pin) => pin.source === 'agent')
+
 export function pinCard(ledger, promptNumber, { recurring = {}, projectPins = [] } = {}) {
   const pins = activePins(ledger)
   if (!pins.length && !projectPins.length && !openLater(ledger).length) return ''
   const parts = [`Tether ${ledgerLabel(ledger)}, prompt ${promptNumber}.`]
   if (projectPins.length) parts.push('Constraints the user made permanent for this project:', ...projectPinLines(projectPins))
   const footer = 'Earlier prompts verbatim: tether_recall. A constraint the user replaced: tether_pin supersede.'
-  if (pins.length) {
+  if (userPins(pins).length) {
     parts.push('Constraints the user stated in this session:')
-    const room = BUDGET.card - parts.join('\n').length - footer.length - 2
-    parts.push(...pinLines(pins, Math.max(200, room), recurring))
+    const room = BUDGET.card - parts.join('\n').length - footer.length - 2 - (agentPins(pins).length ? 400 : 0)
+    parts.push(...pinLines(userPins(pins), Math.max(200, room), recurring))
   }
+  if (agentPins(pins).length) parts.push(AGENT_HEADING, ...pinLines(agentPins(pins), 400, recurring))
   const later = openLater(ledger)
   if (later.length) parts.push(`Open items the user asked for later: ${later.map((item) => item.id).join(', ')} (tether_pin list).`)
   const skip = ledger.lastSkip?.prompt === promptNumber ? ledger.lastSkip : null
@@ -107,7 +113,8 @@ export function precompactInstructions(ledger) {
   const failures = openFailures(ledger).slice(-MAX_RESTORED_FAILURES)
   if (!pins.length && !requirements.length && !later.length && !failures.length) return 'Keep exact numbers, names, file paths and rules that the user gave, word for word, and every correction the user made.'
   const parts = ['Carry the following into the summary word for word, each with its id, because later work depends on them. Also keep exact numbers, names and file paths that the user gave.']
-  if (pins.length) parts.push('User constraints and corrections:', ...fullPinLines(pins, 3000))
+  if (userPins(pins).length) parts.push('User constraints and corrections:', ...fullPinLines(userPins(pins), 3000))
+  if (agentPins(pins).length) parts.push(AGENT_HEADING, ...fullPinLines(agentPins(pins), 800))
   if (later.length) parts.push('Things the user asked to be done later, still open:', ...later.map(laterLine))
   if (failures.length) parts.push(FAILURES_HEADING, ...failures.map(failureLine))
   if (requirements.length) parts.push('Items the user listed:', ...requirements)
@@ -207,7 +214,8 @@ function adaptiveRestore(ledger, compaction, projectPins) {
   }
   parts.unshift(`Tether ${label} checked the compaction summary against the ledger (${counts}). These were missing from the summary and are restored here:`)
   if (lostCorrections.length) parts.push('Corrections the user made, in the user\'s words:', ...fullPinLines(lostCorrections, 2000))
-  if (lostRules.length) parts.push('Constraints the user stated, in the user\'s words:', ...fullPinLines(lostRules, 3000))
+  if (userPins(lostRules).length) parts.push('Constraints the user stated, in the user\'s words:', ...fullPinLines(userPins(lostRules), 3000))
+  if (agentPins(lostRules).length) parts.push(AGENT_HEADING, ...fullPinLines(agentPins(lostRules), 800))
   if (lostLater.length) parts.push('Things the user asked to be done later, still open, in the user\'s words (mark one done with tether_pin supersede):', ...lostLater.map(laterLine))
   if (lostRequirements.length) parts.push('Items the user listed:', ...lostRequirements.map((requirement) => `- ${requirement.id} (p${requirement.fromPrompt}): ${requirement.text}`))
   if (lostFailures.length) parts.push(FAILURES_HEADING, ...lostFailures.map(failureLine))
@@ -257,7 +265,8 @@ function fullRestore(ledger, projectPins, compaction) {
   const pins = activePins(ledger)
   const parts = [`Tether ledger ${ledgerLabel(ledger)}, restored after context compaction. The summary can be lossy; the user's own words below are the record.`]
   if (projectPins.length) parts.push('Constraints the user made permanent for this project:', ...projectPinLines(projectPins))
-  if (pins.length) parts.push('Constraints the user stated in this session, still in force:', ...fullPinLines(pins, 3000))
+  if (userPins(pins).length) parts.push('Constraints the user stated in this session, still in force:', ...fullPinLines(userPins(pins), 3000))
+  if (agentPins(pins).length) parts.push(AGENT_HEADING, ...fullPinLines(agentPins(pins), 800))
   const requirements = requirementLines(ledger, BUDGET.requirements)
   if (requirements.length) parts.push('Items the user listed:', ...requirements)
   const later = openLater(ledger)

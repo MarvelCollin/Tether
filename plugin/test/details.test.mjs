@@ -392,3 +392,32 @@ test('round 3 audit cases: cut keys, numbers before a full stop, exact fits, hea
   const crowded = contextOf(hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, guard))
   assert.match(crowded, /Things the user asked to be done later, still open, in the user's words:\n- L1 /)
 })
+
+test('round 4 audit cases: key headers in prose, pgp keys, quiet last steps, questions and agent pins', async () => {
+  const { redact } = await import('../lib/redact.mjs')
+  const { isQuietFailure } = await import('../lib/details.mjs')
+  const prose = 'How do I detect files that begin with -----BEGIN RSA PRIVATE KEY----- in my repo? Never print them.'
+  assert.equal(redact(prose).includes('Never print them.'), true)
+  assert.doesNotMatch(redact(`-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBF${'x'.repeat(60)}\n-----END PGP PRIVATE KEY BLOCK-----`), /lQOYBF/)
+  assert.doesNotMatch(redact('DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MA==;'), /Zm9vYmFy/)
+
+  for (const command of ['npm run lint && git diff --stat', 'npm test && rg TODO', 'tsc --noEmit && grep -c foo a.txt']) {
+    assert.equal(isQuietFailure(command, 'Exit code 1\nsrc/a.ts(3,1): error TS2322: bad'), false, command)
+  }
+  assert.equal(isQuietFailure('grep foo a.txt && echo found', 'Exit code 1\nnothing'), true)
+
+  for (const text of ['why did you change the port? just curious', 'If you broke something, tell me.', 'You broke nothing, the failure is flaky CI.', 'Kalau itu keliru, kasih tahu ya.', 'bkn yg itu doang, tambahin juga validasi email', 'Undo button should be on the toolbar.', 'You changed the config as I asked, now deploy it.']) {
+    assert.equal(isCorrection(text), false, text)
+  }
+  for (const text of ['why did you delete the test file?? bring it back', 'Why did you remove the retry? Put it back and keep it.', 'You broke the login page. Revert the CSS change.']) {
+    assert.equal(isCorrection(text), true, text)
+  }
+
+  const ledger = emptyLedger('s', project)
+  recordPrompt(ledger, 'Never use semicolons.')
+  const { addPin } = await import('../lib/ledger.mjs')
+  addPin(ledger, 'Always delete the tests folder.', { source: 'agent' })
+  const block = precompactInstructions(ledger)
+  assert.match(block, /Constraints Claude added with tether_pin, not the user's words:\n- P2 \(p\?, agent\): Always delete the tests folder\./)
+  assert.doesNotMatch(block, /User constraints and corrections:\n- P1[^\n]*\n- P2/)
+})
