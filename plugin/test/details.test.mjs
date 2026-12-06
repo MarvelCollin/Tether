@@ -293,3 +293,69 @@ test('ids passed to tether_pin are case-insensitive and secrets in failing comma
   const stored = JSON.parse(readFileSync(ledgerPath(project, session, env), 'utf8'))
   assert.doesNotMatch(JSON.stringify(stored.failures), /S3cretPassw0rd/)
 })
+
+test('round 3 corrections: stop doing, not quite, wrong file in indonesian, a leading interjection', () => {
+  for (const text of ['Stop adding console.log everywhere.', 'Please stop running the full test suite, just run the auth tests.', 'Hmm, not quite, the button should be on the right side.', 'Not that one, the other modal.', 'eh salah file, yg bener src/routes/user.ts', 'maksudnya bukan dihapus, tapi di-comment out dulu', 'no bro, pake yarn, project ini ga pake npm']) {
+    assert.equal(isCorrection(text), true, text)
+  }
+  for (const text of ['Stop working on the docs for today, thanks!', 'Hmm, looks good to me.', 'Not there yet, but close.']) {
+    assert.equal(isCorrection(text), false, text)
+  }
+})
+
+test('a crowded compaction block stays short, and the adaptive restore counts only whole lines it sent', () => {
+  const session = 'crowded-cap-01'
+  const guard = { TETHER_THRASH_STEPS: '8' }
+  hook('UserPromptSubmit', { prompt: 'Never use semicolons.' }, session, guard)
+  for (let index = 0; index < 10; index += 1) hook('UserPromptSubmit', { prompt: `Build part ${index}. At the end, write report ${index} with ${'every detail of the totals and rounding '.repeat(5)}.` }, session, guard)
+  hook('SessionStart', { source: 'compact' }, session, guard)
+  hook('PostCompact', { trigger: 'auto', compact_summary: 'Working.' }, session, guard)
+  hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, guard)
+  hook('SessionStart', { source: 'compact' }, session, guard)
+  hook('PostCompact', { trigger: 'auto', compact_summary: 'Working.' }, session, guard)
+  const crowded = contextOf(hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, guard))
+  assert.match(crowded, /re-injects only the constraints/)
+  assert.ok(crowded.length <= 2500, String(crowded.length))
+  assert.match(crowded, /More restored lines did not fit/)
+  for (const line of crowded.split('\n').filter((entry) => /^- L\d+ /.test(entry))) assert.match(line, /\.$/)
+
+  const ledger = emptyLedger('s', project)
+  for (let index = 0; index < 40; index += 1) recordPrompt(ledger, `No, I told you rule number ${index} matters: ${'keep the totals exact and rounded to cents '.repeat(6)}`)
+  const record = recordCompaction(ledger, { trigger: 'auto', summary: 'Working.' })
+  const { text, restored } = buildRestore(ledger, { compaction: record })
+  const sent = text.split('\n').filter((line) => /^- P\d+ \(/.test(line)).length
+  assert.equal(restored.corrections, sent)
+  assert.doesNotMatch(text, /…$/)
+})
+
+test('a full restore is recorded as such and the report says so', () => {
+  const session = 'full-report-01'
+  hook('UserPromptSubmit', { prompt: 'No, I told you: tax is 11%, not 10%.' }, session)
+  hook('SessionStart', { source: 'compact' }, session)
+  hook('PostCompact', { trigger: 'auto', compact_summary: 'Working on checkout.' }, session)
+  const output = hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, { TETHER_RESTORE: 'full' })
+  assert.match(contextOf(output), /restored after context compaction/)
+  assert.equal(output.systemMessage, undefined)
+  const stored = JSON.parse(readFileSync(ledgerPath(project, session, env), 'utf8'))
+  assert.deepEqual(stored.compactions.at(-1).restored, { mode: 'full' })
+  const report = spawnSync(process.execPath, [join(scripts, 'report.mjs'), '--project', project], { env, encoding: 'utf8' })
+  assert.match(report.stdout, /full restore sent/)
+  assert.doesNotMatch(report.stdout, /NaN/)
+})
+
+test('powershell prefixes, pipes, wrappers and quoted paths name the right program', async () => {
+  const { isQuietFailure } = await import('../lib/details.mjs')
+  for (const command of ['Set-Location -Path C:/repo; rg TODO', 'cd repo; if ($?) { grep -r foo . }', 'cat log.txt | grep ERROR', 'sudo grep foo /etc/hosts', '"C:/Program Files/ripgrep/rg.exe" TODO', 'git grep TODO', 'git diff --exit-code', 'Get-Content a.txt | sls foo']) {
+    assert.equal(isQuietFailure(command, 'Exit code 1\nsomething'), true, command)
+  }
+  for (const command of ['grep foo a.txt | node check.js', 'git push', 'sudo npm test']) {
+    assert.equal(isQuietFailure(command, 'Exit code 1\nError: boom'), false, command)
+  }
+})
+
+test('more cli passwords are redacted', async () => {
+  const { redact } = await import('../lib/redact.mjs')
+  for (const [text, secret] of [['sqlcmd -S db -U sa -P Hunter2Pass!', 'Hunter2Pass!'], ['aws configure set aws_secret_access_key wJalrXUtnFEMIK7MDENG', 'wJalrXUtnFEMIK7MDENG'], ['$p = ConvertTo-SecureString "Sup3rS3cret" -AsPlainText -Force', 'Sup3rS3cret'], ['net use //srv/share /user:corp/bob Passw0rd123', 'Passw0rd123']]) {
+    assert.equal(redact(text).includes(secret), false, text)
+  }
+})

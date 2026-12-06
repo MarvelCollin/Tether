@@ -264,7 +264,7 @@ test('a compaction that follows the previous one within a few tool calls gets a 
   hook('SessionStart', { source: 'compact' }, session, { TETHER_THRASH_STEPS: '8' })
   hook('PostCompact', { trigger: 'auto', compact_summary: 'Writing code.' }, session, { TETHER_THRASH_STEPS: '8' })
   const crowded = hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, { TETHER_THRASH_STEPS: '8' })
-  assert.match(crowded, /came 2 tool calls after the previous one, so Tether re-injects only what the summary lost/)
+  assert.match(crowded, /came 2 tool calls after the previous one, so Tether re-injects only the constraints, corrections, items for later and failing commands the summary lost/)
   assert.match(crowded, /P1 \(p1\): Never use semicolons\./)
   assert.ok(crowded.length < 500)
 })
@@ -282,7 +282,8 @@ test('the 60-second fallback also respects the crowded-compaction guard', () => 
   stored.pendingRestore.at = new Date(Date.now() - 120000).toISOString()
   writeFileSync(path, JSON.stringify(stored))
   const delivered = hook('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }, session, guard)
-  assert.match(delivered, /re-injects only what the summary lost/)
+  assert.match(delivered, /re-injects the open constraints, corrections, items for later and failing commands in short form, because the summary could not be checked/)
+  assert.match(delivered, /P1 \(p1\): Never use semicolons\./)
   assert.doesNotMatch(delivered, /restored after context compaction/)
 })
 

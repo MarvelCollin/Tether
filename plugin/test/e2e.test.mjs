@@ -79,7 +79,7 @@ test('a session keeps constraints and working state across compaction', () => {
   hook('SessionStart', { source: 'compact' })
   hook('PostCompact', { trigger: 'auto', compact_summary: 'The user is building a cart module. Rule: never use semicolons. Tax is 11%. They asked to add a test.' })
   const quiet = context(toolCall())
-  assert.match(quiet, /checked the compaction summary against the user's 1 constraint or correction and 3 prompts: nothing is missing/)
+  assert.match(quiet, /checked the compaction summary against the ledger \(1 constraint or correction and 3 prompts\): nothing is missing/)
   assert.ok(quiet.length < 250)
 
   assert.equal(hook('SessionStart', { source: 'startup' }), '')

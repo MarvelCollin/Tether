@@ -1,6 +1,6 @@
 import { loadLedger, saveLedger, ledgerLabel, withLock } from './store.mjs'
 import { activePins, recordPrompt, recordCompaction, recordToolUse, recordCheck, recordInjection, EDIT_TOOLS } from './ledger.mjs'
-import { pinCard, pinLines, fullPinLines, pinsSignature, precompactInstructions, buildRestore, restoreMode, refNudge, projectPinsBlock, restoreNotice, countRestored } from './render.mjs'
+import { pinCard, pinLines, fullPinLines, pinsSignature, precompactInstructions, buildRestore, restoreMode, refNudge, projectPinsBlock, restoreNotice, countRestored, fitLines } from './render.mjs'
 import { recordCommand, repeatWarning, openLater, openFailures, laterLine, failureLine, resetRepeatRuns, ageFailures, FAILURES_HEADING } from './details.mjs'
 import { recordRequirements, countStep, markAnchored, anchorBlock } from './anchor.mjs'
 import { loadProjectPins, recurrence } from './recurrence.mjs'
@@ -9,6 +9,8 @@ import { assessClaims } from './claims.mjs'
 
 const MODES = new Set(['off', 'observe', 'nudge'])
 const DEFAULT_CARD_EVERY = 4
+const CROWDED_LATER = 10
+const CROWDED_BUDGET = 2500
 
 function mode(name, fallback, env = process.env) {
   const value = String(env[name] ?? '').toLowerCase()
@@ -78,16 +80,18 @@ function deliverRestore(ledger, projectDir, env, { allowFallback }) {
   let block
   let restored = null
   if (crowded) {
-    const lost = record ? activePins(ledger).filter((pin) => record.dropped.includes(pin.id)) : []
-    const lostLater = record ? openLater(ledger).filter((item) => (record.droppedLater ?? []).includes(item.id)) : []
-    const lostFailures = record ? openFailures(ledger).filter((failure) => (record.droppedFailures ?? []).includes(failure.id)).slice(-5) : []
-    const note = `Tether ${ledgerLabel(ledger)}: this compaction came ${gap} tool call${gap === 1 ? '' : 's'} after the previous one, so Tether re-injects only what the summary lost from the user's constraints, corrections, items for later and failing commands, to leave room in context. The user's full words are readable with tether_recall; read large files in parts.`
-    block = [note, ...(lost.length ? fullPinLines(lost, 1500) : []), ...lostLater.map(laterLine), ...(lostFailures.length ? [FAILURES_HEADING, ...lostFailures.map(failureLine)] : [])].join('\n')
+    const lostFrom = (list, ids) => (record ? list.filter((item) => (ids ?? []).includes(item.id)) : list)
+    const lost = lostFrom(activePins(ledger), record?.dropped)
+    const lostLater = lostFrom(openLater(ledger), record?.droppedLater).slice(-CROWDED_LATER)
+    const lostFailures = lostFrom(openFailures(ledger), record?.droppedFailures).slice(-5)
+    const scope = record ? 'only the constraints, corrections, items for later and failing commands the summary lost' : 'the open constraints, corrections, items for later and failing commands in short form, because the summary could not be checked'
+    const note = `Tether ${ledgerLabel(ledger)}: this compaction came ${gap} tool call${gap === 1 ? '' : 's'} after the previous one, so Tether re-injects ${scope}, to leave room in context. The user's full words are readable with tether_recall; read large files in parts.`
+    block = fitLines([note, ...(lost.length ? fullPinLines(lost, 1500) : []), ...lostLater.map(laterLine), ...(lostFailures.length ? [FAILURES_HEADING, ...lostFailures.map(failureLine)] : [])], CROWDED_BUDGET)
     if (record) restored = countRestored(block, ledger, record)
   } else {
     const built = buildRestore(ledger, { projectPins: loadProjectPins(projectDir, env), mode, compaction: record })
     block = built.text
-    restored = built.restored
+    restored = record && mode === 'full' ? { mode: 'full' } : built.restored
     markAnchored(ledger)
   }
   if (record) record.restored = restored

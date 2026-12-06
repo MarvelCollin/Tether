@@ -52,7 +52,7 @@ export function emptyLedger(sessionId, projectDir) {
 
 const ACTIVE_WINDOW_MS = 10 * 60 * 1000
 const LOCK_WAIT_MS = 8000
-const LOCK_STALE_MS = 10000
+const LOCK_STALE_MS = 30000
 const LOCK_BUSY = new Set(['EEXIST', 'EPERM', 'EACCES', 'EBUSY'])
 const TMP_STALE_MS = 60000
 

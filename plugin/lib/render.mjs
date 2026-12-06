@@ -166,6 +166,19 @@ export function buildRestore(ledger, { projectPins = [], mode = 'adaptive', comp
   return { text: fullRestore(ledger, projectPins, compaction), restored: null }
 }
 
+export const CUT_NOTE = 'More restored lines did not fit; they stay readable with tether_recall and tether_pin list.'
+
+export function fitLines(lines, budget) {
+  const kept = []
+  let used = 0
+  for (const line of lines) {
+    if (used + line.length + 1 > budget - CUT_NOTE.length - 1) return [...kept, CUT_NOTE].join('\n')
+    kept.push(line)
+    used += line.length + 1
+  }
+  return kept.join('\n')
+}
+
 function joinCounts(parts) {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? ''
 }
@@ -187,10 +200,10 @@ function adaptiveRestore(ledger, compaction, projectPins) {
   const parts = []
   if (projectPins.length) parts.push('Constraints the user made permanent for this project:', ...projectPinLines(projectPins))
   if (!lostPins.length && !lostRequirements.length && !lostPrompts.length && !lostLater.length && !lostFailures.length) {
-    parts.unshift(`Tether ${label} checked the compaction summary against the user's ${counts}: nothing is missing. The exact wording is readable with tether_recall.`)
+    parts.unshift(`Tether ${label} checked the compaction summary against the ledger (${counts}): nothing is missing. The exact wording is readable with tether_recall.`)
     return { text: parts.join('\n'), restored: emptyRestored() }
   }
-  parts.unshift(`Tether ${label} checked the compaction summary against the user's ${counts}. These were missing from the summary and are restored here:`)
+  parts.unshift(`Tether ${label} checked the compaction summary against the ledger (${counts}). These were missing from the summary and are restored here:`)
   if (lostCorrections.length) parts.push('Corrections the user made, in the user\'s words:', ...fullPinLines(lostCorrections, 2000))
   if (lostRules.length) parts.push('Constraints the user stated, in the user\'s words:', ...fullPinLines(lostRules, 3000))
   if (lostLater.length) parts.push('Things the user asked to be done later, still open, in the user\'s words (mark one done with tether_pin supersede):', ...lostLater.map(laterLine))
@@ -202,9 +215,8 @@ function adaptiveRestore(ledger, compaction, projectPins) {
     if (shown.length) parts.push('Prompts the summary did not cover, verbatim:', ...shown.map((block) => block.text))
     if (hidden.length) parts.push(`Prompts ${ranges(hidden)} are readable with tether_recall.`)
   }
-  const joined = parts.join('\n')
-  const text = joined.length > BUDGET.restore ? `${joined.slice(0, BUDGET.restore - 1)}…` : joined
-  const shownIds = (list) => list.filter((item) => text.includes(`- ${item.id} (`) || text.includes(`- ${item.id}: `)).length
+  const text = fitLines(parts, BUDGET.restore)
+  const shownIds = (list) => shownCount(text, list)
   const restored = {
     corrections: shownIds(lostCorrections),
     constraints: shownIds(lostRules),
@@ -216,13 +228,18 @@ function adaptiveRestore(ledger, compaction, projectPins) {
   return { text, restored }
 }
 
+function shownCount(text, list) {
+  const lines = text.split('\n')
+  return list.filter((item) => lines.some((line) => line.startsWith(`- ${item.id} (`) || line.startsWith(`- ${item.id}: `))).length
+}
+
 export function emptyRestored() {
   return { corrections: 0, constraints: 0, later: 0, listed: 0, failures: 0, lost: 0 }
 }
 
 export function countRestored(text, ledger, compaction) {
   const lost = lostItems(ledger, compaction)
-  const shown = (list) => list.filter((item) => text.includes(`- ${item.id} (`) || text.includes(`- ${item.id}: `)).length
+  const shown = (list) => shownCount(text, list)
   const corrections = lost.lostPins.filter((pin) => pin.kind === 'correction')
   return {
     corrections: shown(corrections),
@@ -256,8 +273,7 @@ function fullRestore(ledger, projectPins, compaction) {
   const { shown, hidden } = selectPrompts(ledger.prompts, BUDGET.restore - used - 200, BUDGET.promptCap)
   if (shown.length) parts.push('The user\'s prompts in this session, verbatim, oldest first:', ...shown.map((block) => block.text))
   if (hidden.length) parts.push(`Prompts ${ranges(hidden)} are not shown here for space and are readable with tether_recall.`)
-  const text = parts.join('\n')
-  return text.length > BUDGET.restore ? `${text.slice(0, BUDGET.restore - 1)}…` : text
+  return fitLines(parts, BUDGET.restore)
 }
 
 function lostItems(ledger, compaction) {
@@ -276,7 +292,7 @@ function count(n, one, many = `${one}s`) {
 }
 
 export function restoreNotice(restored) {
-  if (!restored) return ''
+  if (!restored || restored.mode) return ''
   const parts = [
     restored.corrections && count(restored.corrections, 'correction'),
     restored.constraints && count(restored.constraints, 'constraint'),

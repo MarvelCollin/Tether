@@ -48,7 +48,7 @@ const corrections = pins.filter((pin) => pin.kind === 'correction')
 const lostCorrections = sum(ledgers, (ledger) => sum(ledger.compactions, (record) => record.dropped.filter((id) => ledger.pins.find((pin) => pin.id === id)?.kind === 'correction').length))
 const lostLater = sum(compactions, (record) => record.droppedLater?.length ?? 0)
 const lostFailures = sum(compactions, (record) => record.droppedFailures?.length ?? 0)
-const givenBack = (pick) => sum(compactions, (record) => (record.restored ? pick(record.restored) : 0))
+const givenBack = (pick) => sum(compactions, (record) => (record.restored && !record.restored.mode ? pick(record.restored) : 0))
 const repeatsAfter = sum(failures, (failure) => failure.repeatsAfterCompaction ?? 0)
 const warned = failures.filter((failure) => failure.warned).length
 const keptTotal = sum(compactions, (record) => record.kept.length)
@@ -82,7 +82,7 @@ for (const failure of (latest.failures ?? []).filter((entry) => entry.status ===
 for (const record of latest.compactions) {
   const lost = [...record.dropped, ...(record.droppedLater ?? []), ...(record.droppedFailures ?? []), ...(record.droppedRequirements ?? [])]
   const prompts = record.droppedPrompts?.length ? `, ${record.droppedPrompts.length} prompt${record.droppedPrompts.length === 1 ? '' : 's'}` : ''
-  const outcome = record.restored === undefined ? '' : record.restored === null ? '; nothing restored' : `; given back: ${record.restored.corrections + record.restored.constraints + record.restored.later + record.restored.listed + record.restored.failures} of ${record.restored.lost} items`
+  const outcome = record.restored === undefined ? '' : record.restored === null ? '; nothing restored' : record.restored.mode === 'full' ? '; full restore sent' : `; given back: ${record.restored.corrections + record.restored.constraints + record.restored.later + record.restored.listed + record.restored.failures} of ${record.restored.lost} items`
   lines.push(`  compaction after prompt ${record.afterPrompt}: ${record.measured ? `summary left out ${lost.join(', ') || 'nothing'}${prompts}${lost.length || prompts ? outcome : ''}` : 'summary not available'}`)
 }
 console.log(lines.join('\n'))

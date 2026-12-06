@@ -22,7 +22,7 @@ const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+):([^\s@/]+)@/gi
 const AUTH_HEADER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi
 const CURL_USER = /(\s(?:-u|--user)\s+[^\s:]+:)(\S+)/g
 const MYSQL_PASSWORD = /(\bmysql(?:dump|admin)?\b[^\n]*?\s-p)(\S{4,})/g
-const CLI_PASSWORD = /(\b(?:(?:docker|podman|helm|oras)\s+(?:registry\s+)?login\b[^\n]*?\s(?:-p|--password)|sshpass\s+-p|az\s+login\b[^\n]*?\s(?:-p|--password)|redis-cli\b[^\n]*?\s-a|htpasswd\s+-b\S*\s+\S+\s+\S+)[=\s]*)("[^"]+"|'[^']+'|[^\s"']+)/gi
+const CLI_PASSWORD = /(\b(?:(?:docker|podman|helm|oras)\s+(?:registry\s+)?login\b[^\n]*?\s(?:-p|--password)|sshpass\s+-p|az\s+login\b[^\n]*?\s(?:-p|--password)|redis-cli\b[^\n]*?\s-a|htpasswd\s+-b\S*\s+\S+\s+\S+|sqlcmd\b[^\n]*?\s-P|aws\s+configure\s+set\s+\S*(?:secret|token|key)\S*|ConvertTo-SecureString\s+(?:-String\s+)?|net\s+use\b[^\n]*?\s\/user:\S+)[=\s]*)("[^"]+"|'[^']+'|[^\s"']+)/gi
 const SECRET_KEY = '[A-Za-z_]*?(?:_key\\b|password|passwd|pwd|pass|passphrase|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|aws_secret_access_key)(?:_[A-Za-z]+)*'
 const QUOTED_ASSIGNMENT = new RegExp(`\\b(${SECRET_KEY})\\b(\\s*[:=]\\s*)(["'])([^"'\\n]{4,})\\3`, 'gi')
 const ASSIGNMENT = new RegExp(`\\b(${SECRET_KEY})\\b(\\s*[:=]\\s*)([^\\s"'\`,;}]{4,})`, 'gi')

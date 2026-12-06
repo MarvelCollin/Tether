@@ -11,6 +11,9 @@
 - The thrash guard applies only to automatic compactions. Sentences limited to "now" or "not yet" are no longer pinned, and reported speech is not taken as a correction or an item for later.
 - Redaction covers `docker login -p`, `sshpass -p`, `az login -p`, `redis-cli -a`, `htpasswd -b` and `*_KEY=` assignments.
 - Lock: a `mkdir` that fails with EPERM, EACCES or EBUSY while another process releases the lock is retried instead of running unlocked. Release is retried, and a lock with no pid file older than one second is treated as abandoned.
+- Restores drop whole lines that do not fit instead of cutting the last one, and count only lines they sent. The restore after a crowded compaction is capped at 2,500 characters and ten items for later, and one with no summary re-injects the open items in short form. `TETHER_RESTORE=full` is shown in `/tether:report` as a full restore.
+- Failing commands: PowerShell location prefixes, `if ($?) { }`, `sudo`, quoted program paths, `git grep` and `git diff --exit-code` are handled, and the last command of a pipe decides whether exit 1 is quiet. Long input is cut before redaction.
+- Redaction also covers `sqlcmd -P`, `aws configure set` secrets, `ConvertTo-SecureString` plain text and `net use /user:`. A lock counts as stale after 30 seconds, above the longest hook timeout.
 - Live delivery check in `experiment/results/live-0.2.0.md`.
 
 ## 0.1.0 (unreleased)

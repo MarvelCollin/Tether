@@ -175,8 +175,9 @@ Calibration and audit:
   - notice counts larger than what was restored;
   - unbounded growth of items and failures.
 - **Fixes.** All of the above were fixed, and the audit's cases are regression tests. On the audit's 55 hard cases the fixed extractors score 1.00 precision and 0.87 recall for corrections, and 0.94 and 1.00 for items for later. Those cases guided the fixes, so the numbers are in-sample.
+- **Second audit.** On 106 prompts written after the fixes and not used to tune them, the extractors scored precision 0.95 and recall 0.50 for corrections, and 0.88 and 0.82 for items for later. Fixes guided by that set raised them to 1.00 and 0.85, and 1.00 and 0.93, now in-sample. The same audit found that a crowded compaction without a summary restored nothing, that restore counts included lines cut off by the size cap, and that `TETHER_RESTORE=full` was reported as if adaptive. Restores now drop whole lines that do not fit and count only lines they sent, a crowded compaction with no summary re-injects the open items in short form, and a full restore is recorded as such.
 
-### D7. MCP surface: two tools### D7. MCP surface: two tools
+### D7. MCP surface: two tools
 
 - `tether_recall`: return user prompts verbatim, by number or by search terms.
 - `tether_pin`: list, add, supersede, promote or demote pins.

@@ -43,7 +43,7 @@ export function recordPrompt(ledger, prompt) {
   const typed = typedText(prompt)
   if (typed === null) return null
   ledger.promptCount = (ledger.promptCount ?? ledger.prompts.length) + 1
-  const entry = { n: ledger.promptCount, at: now(), text: redact(typed).slice(0, MAX_PROMPT_CHARS) }
+  const entry = { n: ledger.promptCount, at: now(), text: redact(typed.slice(0, MAX_PROMPT_CHARS + 2000)).slice(0, MAX_PROMPT_CHARS) }
   ledger.prompts.push(entry)
   if (ledger.prompts.length > MAX_PROMPTS) ledger.prompts = ledger.prompts.slice(-MAX_PROMPTS)
   const newPins = []
@@ -198,7 +198,7 @@ export function recordToolUse(ledger, { toolName, toolInput, failed, error }) {
   }
   if ((toolName === 'Bash' || toolName === 'PowerShell') && isTestCommand(toolInput?.command)) {
     const exit = failed ? Number(/^Exit code (\d+)/.exec(String(error ?? ''))?.[1] ?? NaN) : 0
-    ledger.tools.tests.push({ at: now(), command: redact(String(toolInput.command)).slice(0, 500), ok: !failed, exit: Number.isNaN(exit) ? null : exit })
+    ledger.tools.tests.push({ at: now(), command: redact(String(toolInput.command).slice(0, 1000)).slice(0, 500), ok: !failed, exit: Number.isNaN(exit) ? null : exit })
     ledger.tools.tests = ledger.tools.tests.slice(-200)
     return 'test'
   }

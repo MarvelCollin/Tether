@@ -11,7 +11,11 @@ const MAX_COMMAND_CHARS = 200
 const MAX_ERROR_CHARS = 200
 const ERRORISH = /error|fail|cannot|can't|could not|not found|no such|denied|refused|exception|invalid|missing|unexpected|undefined|timed? ?out|fatal|panic/i
 const NOT_AN_ERROR_LINE = /^(?:ok\s+\d|#\s*(?:subtest|tests|pass|suites|skipped|todo|duration)|✔|√|PASS\b|\(node:\d+\)|npm (?:ERR!|error) (?:A complete log|Test failed\.\s+See above))/i
-const QUIET_EXIT_ONE = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'diff', 'cmp', 'test', '[', 'which', 'where', 'findstr', 'command', 'type', 'pgrep', 'select-string'])
+const QUIET_EXIT_ONE = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'diff', 'cmp', 'test', '[', 'which', 'where', 'findstr', 'command', 'type', 'pgrep', 'select-string', 'sls', 'git grep', 'git diff'])
+const MAX_RAW_COMMAND = 4000
+const MAX_RAW_ERROR = 20000
+const LEADING_STEP = /^\s*(?:(?:cd|chdir|pushd|set-location|push-location|sl)\s+(?:-(?:literal)?path\s+)?(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;|\|\|)\s*|if\s*\(\s*\$\?\s*\)\s*\{\s*)+/i
+const WRAPPER = /^(?:sudo|env|nice|time|command|exec|&|npx|call)$/i
 const CONTROL = /\u001b\[[0-9;?]*[ -\/]*[@-~]|[\u0000-\u0008\u000b-\u001f\u007f]/g
 
 const now = () => new Date().toISOString()
@@ -56,12 +60,12 @@ export function finishLater(ledger, id, reason = '') {
   return item
 }
 
-function clean(text) {
-  return String(text ?? '').replace(CONTROL, '').replace(/`/g, "'")
+function clean(text, limit = MAX_RAW_COMMAND) {
+  return String(text ?? '').slice(0, limit).replace(CONTROL, '').replace(/`/g, "'")
 }
 
 function mainCommand(command) {
-  return redact(clean(command)).replace(/^\s*(?:(?:cd|pushd|set-location)\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;|\|\|)\s*)+/i, '').trim()
+  return redact(clean(command)).replace(LEADING_STEP, '').replace(/\s*\}\s*$/, '').trim()
 }
 
 function commandKey(command) {
@@ -69,15 +73,17 @@ function commandKey(command) {
 }
 
 function program(command) {
-  const segment = mainCommand(command).split(/\|\||&&|;/).at(-1).split('|')[0].trim()
-  const words = segment.split(/\s+/).filter((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))
-  return (words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase()
+  const segment = mainCommand(command).split(/\|\||&&|;/).at(-1).split('|').at(-1).trim()
+  const words = (segment.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((word) => word.replace(/^["']|["']$/g, '')).filter((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))
+  while (words.length > 1 && WRAPPER.test(words[0])) words.shift()
+  const name = (words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase()
+  return name === 'git' && /^(?:grep|diff)$/.test(words[1] ?? '') ? `git ${words[1]}` : name
 }
 
 export function errorLine(error) {
-  const lines = clean(error).split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !/^Exit code \d+$/i.test(line) && !NOT_AN_ERROR_LINE.test(line))
+  const lines = clean(error, MAX_RAW_ERROR).split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !/^Exit code \d+$/i.test(line) && !NOT_AN_ERROR_LINE.test(line))
   const line = lines.find((candidate) => ERRORISH.test(candidate)) ?? lines[0] ?? ''
-  const flat = redact(line).replace(/\s+/g, ' ')
+  const flat = redact(line.slice(0, MAX_ERROR_CHARS + 500)).replace(/\s+/g, ' ')
   return flat.length > MAX_ERROR_CHARS ? `${flat.slice(0, MAX_ERROR_CHARS - 1)}…` : flat
 }
 
