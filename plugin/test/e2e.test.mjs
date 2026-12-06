@@ -63,7 +63,7 @@ test('a session keeps constraints and working state across compaction', () => {
   assert.equal(hook('SessionStart', { source: 'compact' }), '')
   assert.equal(hook('PostCompact', { trigger: 'manual', compact_summary: 'The user is building a cart.' }), '')
   const restored = context(toolCall())
-  assert.match(restored, /missing from the summary and are restored here in the user's words/)
+  assert.match(restored, /missing from the summary and are restored here:/)
   assert.match(restored, /P1 \(p2\): Never use semicolons\./)
   assert.match(restored, /\[prompt 2\]\nNever use semicolons\. Tax is 11%\./)
   assert.doesNotMatch(restored, /\[prompt 1\]/)
@@ -79,7 +79,7 @@ test('a session keeps constraints and working state across compaction', () => {
   hook('SessionStart', { source: 'compact' })
   hook('PostCompact', { trigger: 'auto', compact_summary: 'The user is building a cart module. Rule: never use semicolons. Tax is 11%. They asked to add a test.' })
   const quiet = context(toolCall())
-  assert.match(quiet, /checked the compaction summary against the user's 1 constraints, 0 listed items and 3 prompts: nothing is missing/)
+  assert.match(quiet, /checked the compaction summary against the user's 1 constraint or correction and 3 prompts: nothing is missing/)
   assert.ok(quiet.length < 250)
 
   assert.equal(hook('SessionStart', { source: 'startup' }), '')
@@ -196,7 +196,7 @@ test('a long autonomous run is re-anchored every N tool calls with the task and 
   assert.equal(run('SessionStart', { source: 'compact' }), '')
   run('PostCompact', { trigger: 'auto', compact_summary: 'Building modules.' })
   const restored = context(run('PostToolUse', { tool_name: 'Read', tool_input: {}, tool_response: {} }))
-  assert.match(restored, /Listed items:\n- R1 \(p1\): src\/a\.js adds numbers/)
+  assert.match(restored, /Items the user listed:\n- R1 \(p1\): src\/a\.js adds numbers/)
 })
 
 test('a pin promoted through MCP is loaded at the start of the next session', async () => {

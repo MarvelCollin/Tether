@@ -1,6 +1,8 @@
 # Tether
 
-Tether is a Claude Code plugin for long and autonomous coding sessions. It keeps the constraints and the task list you gave in force after the context is compacted, lets the agent read your earlier prompts word for word instead of guessing them, and records whether the files and lines the agent cites exist on disk.
+Tether is a Claude Code plugin for long and autonomous coding sessions. It keeps what the code cannot remember for you: the corrections you made, the things you asked to be done later, and the commands that already failed. When a compaction summary leaves one of them out, Tether puts it back in your words and tells you it did.
+
+Conventions you can see in the code (no semicolons, an import style) survive compaction on their own, because the agent reads the code again. In our runs summaries left out at least one user item in 78 of 116 compactions, yet no run broke a house rule. What has no trace in the files is what gets lost: "no, use pnpm", "at the end, update the README", "`npm test` already failed three times with this error". That is Tether's job.
 
 It is built from a study of about 4,300 Claude Code issues and 1,900 Cursor forum threads about agents forgetting rules and losing work (`research/problems.md`), and every design decision cites its evidence (`docs/design.md`). Its effect is measured with A/B experiments whose protocols are committed before the runs they describe (`experiment/`); so far they show no reliable improvement in task outcomes.
 
@@ -8,6 +10,10 @@ It is built from a study of about 4,300 Claude Code issues and 1,900 Cursor foru
 
 | | |
 |---|---|
+| **Keeps your corrections** | A prompt that corrects the agent ("No, use pnpm", "I told you the tests live in `test/`", "kan udah saya bilang jangan pakai axios") is kept whole as a correction pin. Answers that only look like corrections ("No, not yet", "No, looks good") are not. |
+| **Keeps what you asked for later** | "At the end, update the README", "before you commit, run the linter", "nanti kalau udah selesai, spawn a reviewer" become open items (L1, L2, ...), at most three per prompt. They are carried through every compaction and listed in the anchors of long runs. Claude closes one with `tether_pin` when it is done; one still open after 60 more prompts expires. Standing rules ("always run the linter before you commit") stay pins, and things you postpone yourself ("skip it for now, I'll do it later") are not items. |
+| **Remembers what already failed** | A failing shell command is recorded with its first error line until the same command passes, or until 50 tool calls pass without it. Exits that are not errors (`grep` finding nothing, `diff` finding a difference, no output at all) are ignored. After a compaction Claude is told which commands still fail, labelled as tool output. When one fails three times with the same error line and no file edit in between, Claude gets one factual note, so it looks at the error instead of retrying blindly. |
+| **Tells you what compaction lost** | After each compaction Tether checks the summary against your corrections, constraints, items for later, listed items and failing commands. If some are missing it gives them back to Claude and shows you one line, for example "Tether: the compaction summary left out 1 correction and 1 item for later; Tether gave them back to Claude." The line counts only what the restore actually carried; prompts are restored too but not counted, because a paraphrased prompt counts as lost. `/tether:report` lists each item. |
 | **Remembers your constraints and your spec** | Sentences like "never touch `legacy/`", "jangan pakai semicolon" or "only edit files under src" become pins, and numbered or bulleted lists in your prompt become listed items. Both are shown to Claude when they change and every 4th prompt, and each compaction summary is asked to carry them word for word (summaries often still paraphrase them, which the restore then covers). In long autonomous runs they are also re-anchored every 40 tool calls without a compaction (in our runs compactions always came sooner, so this never fired). |
 | **Restores only what compaction lost** | After each compaction Tether compares your constraints, listed items and prompts with the summary Claude Code wrote and re-injects only what is missing, in your words, or one line when nothing is. When compactions come within 8 tool calls of each other it skips the restore, because re-injecting long instructions then can refill the context and make compaction thrash. |
 | **Gives back your exact words** | `tether_recall` returns earlier prompts verbatim by number or search terms; `tether_pin` adds a pin the extractor missed or retires one you replaced. |
@@ -30,7 +36,8 @@ To try it without installing, from a clone: `claude --plugin-dir ./plugin`.
 
 Nothing to configure. Work as usual and state constraints in plain words, in English or Indonesian. Then:
 
-- `/tether:report` shows what Tether recorded for this project: pins, what each compaction dropped, nudges sent, claim verdicts, and how many characters it injected.
+- `/tether:report` shows what Tether recorded for this project: corrections, items for later, failing commands, what each compaction left out and restored, nudges sent, claim verdicts, and how many characters it injected.
+- When an item for later is done, Claude can mark it with `tether_pin`; you can also just say "L1 is done".
 - Ask Claude to "check the exact wording of my second prompt" and it can use `tether_recall`.
 - Say "scratch the semicolon rule" and Claude can retire that pin with `tether_pin`.
 - Say "make the semicolon rule permanent for this project" and Claude can promote it; it then loads at the start of every session. A pin you keep restating across sessions is marked "also in N earlier sessions".
@@ -45,6 +52,9 @@ Settings, as environment variables:
 | `TETHER_RESTORE` | `adaptive`, `full`, `off` | `adaptive` |
 | `TETHER_THRASH_STEPS` | tool calls between compactions below which the restore is skipped | `8` |
 | `TETHER_CLAIMS` | `observe`, `off` | `observe` |
+| `TETHER_NOTICE` | `off` hides the one-line notice shown to you after a restore | on |
+| `TETHER_REPEATS` | `off` stops the note after three identical failures of a command | on |
+| `TETHER_LATER` | `nudge` reminds Claude once of open items for later when it stops, `observe`, `off` | `observe` |
 | `TETHER_HOME` | a directory for ledgers | the plugin data directory |
 
 ## Results
@@ -59,6 +69,8 @@ Settings, as environment variables:
 | Both, accepting a correct total returned inside an object | 17 of 24 | 21 of 24 (p = 0.29) |
 
 Recall of the user's rules after the run was slightly higher with Tether on the list task in every batch, cost per run was about the same, and interactive sessions showed no difference at all. No run in either arm broke a house rule, so these tasks could not test Tether's main purpose; that needs a task where the baseline does break rules. Earlier batches that looked like large wins did not run both arms in the same time window or ran buggy Tether code; baseline pass rates on the identical task varied from 1 of 6 to 6 of 6 between batches. `experiment/RESULTS.md` has every batch, every failure, the limits, and `experiment/results/runs.csv` every run.
+
+The experiments above predate corrections, items for later and failing commands (0.2.0), and no experiment has measured whether they change outcomes. A live session with Claude Sonnet 5.5 confirmed the delivery path (`experiment/results/live-0.2.0.md`): the compaction instructions reached the summarizer, a lossy `/compact` left out a correction, an item for later and a failing command, the restore brought them back, the notice appeared to the user, and the third identical failure produced the note. An audit on 85 hand-written prompts found the first extractors too loose (precision 0.58 for corrections, 0.33 for items for later). After the fixes, the same 55 hard cases score 1.00 and 0.94, but those cases guided the fixes, so a fresh held-out set is still needed.
 
 What Tether does today is measure, approximately: for every compaction it checks which of your constraints, listed items and prompts the summary kept (a word-level check that counts paraphrase as loss), and `/tether:report` shows it. Whether restoring what was lost changes outcomes needs a larger study (`docs/paper.md`).
 

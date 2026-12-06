@@ -1,8 +1,8 @@
 {
   "name": "tether",
-  "description": "Tether: keeps user constraints in force across compaction and checks file references in agent replies.",
+  "description": "Tether: keeps your corrections, items for later, failing commands and constraints in force across compaction.",
   "owner": { "name": "marvelcollin", "url": "https://github.com/MarvelCollin" },
   "plugins": [
-    { "name": "tether", "source": "./plugin", "description": "Pinned user constraints, verbatim prompt recall and file reference checks for Claude Code." }
+    { "name": "tether", "source": "./plugin", "description": "Corrections, items for later, failing commands and constraints kept through compaction, with verbatim prompt recall, for Claude Code." }
   ]
 }

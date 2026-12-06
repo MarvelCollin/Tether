@@ -94,6 +94,8 @@ Reason: the ledger holds verbatim prompts, which can contain secrets. A `.tether
 | After compaction | `PostCompact` | Nothing. Records which pins, listed items and prompts the summary dropped | n/a |
 | After compaction | `SessionStart` (`compact`) marks a restore as pending; it is delivered with the next tool result or prompt once `PostCompact` has measured the new summary (Claude Code fires `SessionStart` first) | Adaptive (default): only what the summary dropped, or one line when nothing is missing. `TETHER_RESTORE=full`: everything, plus files edited and the last test run. If no measurement arrives within 60 seconds, the full restore | 9,000 chars |
 | New session or `/clear` | `SessionStart` (`startup`, `clear`) | Permanent pins of the project, if any | small |
+| Third identical failure of a shell command | `PostToolUseFailure` (main agent only) | One factual note with the command and its error line | about 300 chars |
+| Stop with open items for later | `Stop` | Recorded; with `TETHER_LATER=nudge`, one reminder per set of open items | small |
 
 The card is not sent on every prompt because each injected block stays in the conversation and uses context until the next compaction. Claude Code appends hook output after the cached prefix, so injection never invalidates the prompt cache (prompt caching docs, fetched 2026-12-05). `TETHER_CARD=always`, `off` or a number changes the interval; the experiment compares every prompt against every 4th.
 
@@ -136,7 +138,45 @@ Calibration on the long autonomous scenario found that Claude Code's summaries c
 
 `TETHER_PRECOMPACT=off` stops the compaction instructions, `TETHER_RESTORE=off` stops the restore, `TETHER_TOOLS=off` makes the MCP server list no tools, `TETHER_ANCHOR=off` and `TETHER_CARD=off` stop anchors and cards. They exist to separate mechanisms in ablation runs.
 
-### D7. MCP surface: two tools
+### D6e. Focus on what the workspace cannot carry (0.2.0)
+
+Evidence: in the two concurrent batches (m5, m6, 48 runs) the compaction summary left out at least one pin, listed item or prompt in 78 of 116 compactions, yet no run broke a house rule (0 of 48 there, 0 of 164 across every batch). The rules were visible in the code the agent re-read after each compaction (files without semicolons, `node:` imports), so the workspace carried them, and restoring them could not change outcomes. What leaves no trace in the files is lost for good: a correction the user made, an instruction meant for later, a command that already failed. 0.2.0 adds the three, each with the same measure-and-restore path as pins.
+
+- **Corrections.** A prompt becomes one pin of kind `correction`, holding the prompt's own words (at most 400 characters), when it does one of three things. It refers back to an earlier instruction ("I told you", "you forgot", "kan udah saya bilang"). It opens with a strong marker ("wrong", "that's not what I asked"). Or it opens with "no,", "stop,", "actually", "bukan" or "salah" and goes on to give an instruction (a verb such as use, edit, revert, pakai, ganti, or "not", "instead", "maksudnya"). Answers ("No, not yet", "No, just the code", "No, looks good") and reported speech ("what I asked you to do") are excluded. For a longer prompt the normal extractor runs and its pins are marked as corrections; if it finds nothing, the clipped prompt is pinned.
+- **Items for later.** A sentence with a deferral marker becomes an open item L1, L2, .... English markers are "later", "at the end", "afterwards", "before you commit", "when you're done" and "once the tests pass". Indonesian markers are "nanti", "setelah itu", "di akhir," and "terakhir," at the start of a sentence. A deferral line ending in a colon takes the list below it. A short sentence that only points back ("tapi itu nanti dulu") takes the previous sentence or line as its subject. These are excluded:
+  - standing rules (always, never, must, every time, selalu, setiap), which stay pins;
+  - negations other than "don't forget";
+  - things the user postpones themselves (skip, I'll, we'll, nggak usah);
+  - positions ("at the end of the file", "commit terakhir");
+  - passive descriptions ("is called later");
+  - questions other than requests;
+  - reported speech.
+
+  At most three items are taken from one prompt, and at most 30 stay open. An item closes when the agent marks it done with `tether_pin supersede`, or expires 60 prompts after it was stated, because agents in the measured runs never called `tether_pin` (0 calls in 24 runs). Open items go into compaction instructions (the newest 10), are checked against each summary, restored when lost, and listed in anchors when an anchor fires for another reason; items alone do not start anchors. At `Stop`, open items are recorded (`TETHER_LATER=observe`, default) or, with `nudge`, reminded once per item. The reminder stays opt-in until its precision is measured, for the reason given in D6.
+- **Failing commands.** A `Bash` or `PowerShell` call that fails is recorded, using `PostToolUseFailure`, with interrupts excluded and the main agent only. The record holds its first error-like line, with ANSI codes and test runner noise removed (`ok` lines, `# Subtest`, npm's "Test failed. See above"), redacted, and keyed by the command without leading `cd` steps.
+  - **Not recorded:** exit 1 from `grep`, `rg`, `diff`, `test`, `which` and similar is not an error, and a failure with no output carries no information.
+  - **Closing:** the entry closes when the same command passes, and goes stale after 50 tool calls without it.
+  - **Carried and checked:** open entries go into compaction instructions and restores, the newest 5 of each. They are labelled as tool output, not the user's words, because a test can print any text. They are checked against the summary: 70% of the command's words and half of the error's long words must appear.
+  - **Repeat note:** when the same command fails three times with the same error line and no file edit in between, the agent gets one factual note. This is on by default because it states a fact about the session rather than a guess about text.
+  - **Report:** re-runs of a pre-compaction failure with the same error are counted.
+- **Notice to the user.** When an adaptive restore gives back corrections, constraints, items for later, listed items or failing commands, the hook also returns `systemMessage`. Claude Code shows it to the user, not the model: "Tether: the compaction summary left out 1 correction and 1 item for later; Tether gave them back to Claude."
+  - **What it counts:** only items whose lines are in the restore that was sent, and it says how many more did not fit.
+  - **Prompts:** these are restored but not counted, because a paraphrased prompt counts as a loss and would make the notice appear after almost every compaction.
+  - **When it is silent:** no notice is sent when nothing was lost, with `TETHER_RESTORE=full` (nothing is measured as given back), or with `TETHER_NOTICE=off`.
+  - **Report:** `/tether:report` reads the same counts.
+
+The thrash guard (D6b) now applies only to automatic compactions: two manual `/compact` commands with no tool call between them are not thrashing.
+
+Calibration and audit:
+- **Live session.** A four-turn session with Claude Sonnet 5.5 (`claude -p`, plugin loaded from the repo; `experiment/results/live-0.2.0.md`) found three problems. A prompt that referred back to earlier instructions ("what I asked you to do at the end of the session") was taken as both a correction and an item for later. "Do not write NOTES.md now" was pinned for good. And two manual compactions in a row tripped the thrash guard.
+- **Audit.** A critical audit by a separate agent (Claude Opus 5.5) wrote 85 prompts. On them the first extractors scored precision 0.58 for corrections and 0.33 for items for later, with errors that reversed the user's meaning ("skip it for now, I'll do it later"). It also found:
+  - grep misses recorded as failures;
+  - tool output framed as the user's words;
+  - notice counts larger than what was restored;
+  - unbounded growth of items and failures.
+- **Fixes.** All of the above were fixed, and the audit's cases are regression tests. On the audit's 55 hard cases the fixed extractors score 1.00 precision and 0.87 recall for corrections, and 0.94 and 1.00 for items for later. Those cases guided the fixes, so the numbers are in-sample.
+
+### D7. MCP surface: two tools### D7. MCP surface: two tools
 
 - `tether_recall`: return user prompts verbatim, by number or by search terms.
 - `tether_pin`: list, add, supersede, promote or demote pins.

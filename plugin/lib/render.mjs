@@ -3,6 +3,10 @@ import { activePins, lastCompaction, workingState } from './ledger.mjs'
 import { ledgerLabel } from './store.mjs'
 import { describeProblem } from './refs.mjs'
 import { requirementLines, activeRequirements } from './anchor.mjs'
+import { openLater, openFailures, laterLine, failureLine, FAILURES_HEADING } from './details.mjs'
+
+const MAX_RESTORED_FAILURES = 5
+const MAX_PRECOMPACT_LATER = 10
 
 export const BUDGET = { card: 1500, precompact: 5000, restore: 9000, promptCap: 3500, requirements: 1800 }
 
@@ -18,7 +22,7 @@ export function fullPinLines(pins, budget) {
   const kept = []
   let used = 0
   for (const pin of [...pins].reverse()) {
-    const line = `- ${pin.id} (p${pin.fromPrompt ?? '?'}${pin.source === 'agent' ? ', agent' : ''}): ${pin.text}`
+    const line = `- ${pin.id} (p${pin.fromPrompt ?? '?'}${pin.source === 'agent' ? ', agent' : ''}${pin.kind === 'correction' ? ', correction' : ''}): ${pin.text}`
     if (used + line.length + 1 > budget) break
     kept.unshift(line)
     used += line.length + 1
@@ -42,6 +46,7 @@ export function pinLines(pins, budget, recurring = {}) {
   for (const pin of [...pins].reverse()) {
     const notes = [`p${pin.fromPrompt ?? '?'}`]
     if (pin.source === 'agent') notes.push('agent')
+    if (pin.kind === 'correction') notes.push('correction')
     if (recurring[pin.id]) notes.push(`also in ${recurring[pin.id]} earlier session${recurring[pin.id] === 1 ? '' : 's'}`)
     const line = `- ${pin.id} (${notes.join(', ')}): ${clip(pin.text, perPin)}`
     if (used + line.length + 1 > budget - reserve) break
@@ -68,12 +73,12 @@ function projectPinLines(projectPins, budget = PROJECT_PIN_BUDGET) {
 }
 
 export function pinsSignature(ledger) {
-  return activePins(ledger).map((pin) => `${pin.id}:${pin.text}`).join('\n')
+  return [...activePins(ledger).map((pin) => `${pin.id}:${pin.text}`), ...openLater(ledger).map((item) => item.id)].join('\n')
 }
 
 export function pinCard(ledger, promptNumber, { recurring = {}, projectPins = [] } = {}) {
   const pins = activePins(ledger)
-  if (!pins.length && !projectPins.length) return ''
+  if (!pins.length && !projectPins.length && !openLater(ledger).length) return ''
   const parts = [`Tether ${ledgerLabel(ledger)}, prompt ${promptNumber}.`]
   if (projectPins.length) parts.push('Constraints the user made permanent for this project:', ...projectPinLines(projectPins))
   const footer = 'Earlier prompts verbatim: tether_recall. A constraint the user replaced: tether_pin supersede.'
@@ -82,6 +87,8 @@ export function pinCard(ledger, promptNumber, { recurring = {}, projectPins = []
     const room = BUDGET.card - parts.join('\n').length - footer.length - 2
     parts.push(...pinLines(pins, Math.max(200, room), recurring))
   }
+  const later = openLater(ledger)
+  if (later.length) parts.push(`Open items the user asked for later: ${later.map((item) => item.id).join(', ')} (tether_pin list).`)
   const skip = ledger.lastSkip?.prompt === promptNumber ? ledger.lastSkip : null
   if (skip) parts.push(`${skip.count} more rule-like sentence${skip.count === 1 ? '' : 's'} in this prompt were not pinned because ${skip.reason}. tether_pin add pins one; tether_pin supersede retires an old one.`)
   parts.push(footer)
@@ -96,9 +103,13 @@ export function projectPinsBlock(projectPins) {
 export function precompactInstructions(ledger) {
   const pins = activePins(ledger)
   const requirements = requirementLines(ledger, BUDGET.requirements)
-  if (!pins.length && !requirements.length) return 'Keep exact numbers, names, file paths and rules that the user gave, word for word.'
+  const later = openLater(ledger).slice(-MAX_PRECOMPACT_LATER)
+  const failures = openFailures(ledger).slice(-MAX_RESTORED_FAILURES)
+  if (!pins.length && !requirements.length && !later.length && !failures.length) return 'Keep exact numbers, names, file paths and rules that the user gave, word for word, and every correction the user made.'
   const parts = ['Carry the following into the summary word for word, each with its id, because later work depends on them. Also keep exact numbers, names and file paths that the user gave.']
-  if (pins.length) parts.push('User constraints:', ...fullPinLines(pins, 3000))
+  if (pins.length) parts.push('User constraints and corrections:', ...fullPinLines(pins, 3000))
+  if (later.length) parts.push('Things the user asked to be done later, still open:', ...later.map(laterLine))
+  if (failures.length) parts.push(FAILURES_HEADING, ...failures.map(failureLine))
   if (requirements.length) parts.push('Items the user listed:', ...requirements)
   const text = parts.join('\n')
   return text.length > BUDGET.precompact ? `${text.slice(0, BUDGET.precompact - 1)}…` : text
@@ -145,35 +156,82 @@ export function restoreMode(env = process.env) {
   return value === 'full' || value === 'off' ? value : 'adaptive'
 }
 
-export function restoreBlock(ledger, { projectPins = [], mode = 'adaptive', compaction = lastCompaction(ledger) } = {}) {
-  if (!ledger.prompts.length && !ledger.pins.length) return ''
+export function restoreBlock(ledger, options = {}) {
+  return buildRestore(ledger, options).text
+}
+
+export function buildRestore(ledger, { projectPins = [], mode = 'adaptive', compaction = lastCompaction(ledger) } = {}) {
+  if (!ledger.prompts.length && !ledger.pins.length) return { text: '', restored: null }
   if (mode === 'adaptive' && compaction?.measured) return adaptiveRestore(ledger, compaction, projectPins)
-  return fullRestore(ledger, projectPins, compaction)
+  return { text: fullRestore(ledger, projectPins, compaction), restored: null }
+}
+
+function joinCounts(parts) {
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? ''
 }
 
 function adaptiveRestore(ledger, compaction, projectPins) {
   const label = ledgerLabel(ledger)
-  const lostPins = activePins(ledger).filter((pin) => compaction.dropped.includes(pin.id))
-  const lostRequirements = activeRequirements(ledger).filter((requirement) => (compaction.droppedRequirements ?? []).includes(requirement.id))
-  const lostPrompts = ledger.prompts.filter((entry) => (compaction.droppedPrompts ?? []).includes(entry.n))
-  const counts = `${compaction.kept.length + compaction.dropped.length} constraints, ${activeRequirements(ledger).length} listed items and ${ledger.prompts.length} prompts`
+  const lost = lostItems(ledger, compaction)
+  const { lostPins, lostRequirements, lostPrompts, lostLater } = lost
+  const lostFailures = lost.lostFailures.slice(-MAX_RESTORED_FAILURES)
+  const lostCorrections = lostPins.filter((pin) => pin.kind === 'correction')
+  const lostRules = lostPins.filter((pin) => pin.kind !== 'correction')
+  const counts = joinCounts([
+    count(compaction.kept.length + compaction.dropped.length, 'constraint or correction', 'constraints and corrections'),
+    count(openLater(ledger).length, 'open item for later', 'open items for later'),
+    count(activeRequirements(ledger).length, 'listed item'),
+    count(openFailures(ledger).length, 'failing command'),
+    count(ledger.prompts.length, 'prompt')
+  ].filter((part) => !part.startsWith('0 '))) || '0 prompts'
   const parts = []
   if (projectPins.length) parts.push('Constraints the user made permanent for this project:', ...projectPinLines(projectPins))
-  if (!lostPins.length && !lostRequirements.length && !lostPrompts.length) {
+  if (!lostPins.length && !lostRequirements.length && !lostPrompts.length && !lostLater.length && !lostFailures.length) {
     parts.unshift(`Tether ${label} checked the compaction summary against the user's ${counts}: nothing is missing. The exact wording is readable with tether_recall.`)
-    return parts.join('\n')
+    return { text: parts.join('\n'), restored: emptyRestored() }
   }
-  parts.unshift(`Tether ${label} checked the compaction summary against the user's ${counts}. These were missing from the summary and are restored here in the user's words:`)
-  if (lostPins.length) parts.push('Constraints:', ...fullPinLines(lostPins, 3000))
-  if (lostRequirements.length) parts.push('Listed items:', ...lostRequirements.map((requirement) => `- ${requirement.id} (p${requirement.fromPrompt}): ${requirement.text}`))
+  parts.unshift(`Tether ${label} checked the compaction summary against the user's ${counts}. These were missing from the summary and are restored here:`)
+  if (lostCorrections.length) parts.push('Corrections the user made, in the user\'s words:', ...fullPinLines(lostCorrections, 2000))
+  if (lostRules.length) parts.push('Constraints the user stated, in the user\'s words:', ...fullPinLines(lostRules, 3000))
+  if (lostLater.length) parts.push('Things the user asked to be done later, still open, in the user\'s words (mark one done with tether_pin supersede):', ...lostLater.map(laterLine))
+  if (lostRequirements.length) parts.push('Items the user listed:', ...lostRequirements.map((requirement) => `- ${requirement.id} (p${requirement.fromPrompt}): ${requirement.text}`))
+  if (lostFailures.length) parts.push(FAILURES_HEADING, ...lostFailures.map(failureLine))
   if (lostPrompts.length) {
     const used = parts.join('\n').length
     const { shown, hidden } = selectPrompts(lostPrompts, BUDGET.restore - used - 200, BUDGET.promptCap)
     if (shown.length) parts.push('Prompts the summary did not cover, verbatim:', ...shown.map((block) => block.text))
     if (hidden.length) parts.push(`Prompts ${ranges(hidden)} are readable with tether_recall.`)
   }
-  const text = parts.join('\n')
-  return text.length > BUDGET.restore ? `${text.slice(0, BUDGET.restore - 1)}…` : text
+  const joined = parts.join('\n')
+  const text = joined.length > BUDGET.restore ? `${joined.slice(0, BUDGET.restore - 1)}…` : joined
+  const shownIds = (list) => list.filter((item) => text.includes(`- ${item.id} (`) || text.includes(`- ${item.id}: `)).length
+  const restored = {
+    corrections: shownIds(lostCorrections),
+    constraints: shownIds(lostRules),
+    later: shownIds(lostLater),
+    listed: shownIds(lostRequirements),
+    failures: shownIds(lostFailures),
+    lost: lostCorrections.length + lostRules.length + lostLater.length + lostRequirements.length + lost.lostFailures.length
+  }
+  return { text, restored }
+}
+
+export function emptyRestored() {
+  return { corrections: 0, constraints: 0, later: 0, listed: 0, failures: 0, lost: 0 }
+}
+
+export function countRestored(text, ledger, compaction) {
+  const lost = lostItems(ledger, compaction)
+  const shown = (list) => list.filter((item) => text.includes(`- ${item.id} (`) || text.includes(`- ${item.id}: `)).length
+  const corrections = lost.lostPins.filter((pin) => pin.kind === 'correction')
+  return {
+    corrections: shown(corrections),
+    constraints: shown(lost.lostPins.filter((pin) => pin.kind !== 'correction')),
+    later: shown(lost.lostLater),
+    listed: 0,
+    failures: shown(lost.lostFailures),
+    lost: lost.lostPins.length + lost.lostLater.length + lost.lostFailures.length
+  }
 }
 
 function fullRestore(ledger, projectPins, compaction) {
@@ -183,6 +241,10 @@ function fullRestore(ledger, projectPins, compaction) {
   if (pins.length) parts.push('Constraints the user stated in this session, still in force:', ...fullPinLines(pins, 3000))
   const requirements = requirementLines(ledger, BUDGET.requirements)
   if (requirements.length) parts.push('Items the user listed:', ...requirements)
+  const later = openLater(ledger)
+  if (later.length) parts.push('Things the user asked to be done later, still open:', ...later.map(laterLine))
+  const failures = openFailures(ledger).slice(-MAX_RESTORED_FAILURES)
+  if (failures.length) parts.push(FAILURES_HEADING, ...failures.map(failureLine))
   if (compaction?.measured && compaction.dropped.length) parts.push(`The compaction summary did not carry: ${compaction.dropped.join(', ')}.`)
   const { edited, lastTest } = workingState(ledger)
   if (edited.length) {
@@ -196,6 +258,36 @@ function fullRestore(ledger, projectPins, compaction) {
   if (hidden.length) parts.push(`Prompts ${ranges(hidden)} are not shown here for space and are readable with tether_recall.`)
   const text = parts.join('\n')
   return text.length > BUDGET.restore ? `${text.slice(0, BUDGET.restore - 1)}…` : text
+}
+
+function lostItems(ledger, compaction) {
+  const has = (list, value) => (list ?? []).includes(value)
+  return {
+    lostPins: activePins(ledger).filter((pin) => has(compaction.dropped, pin.id)),
+    lostRequirements: activeRequirements(ledger).filter((requirement) => has(compaction.droppedRequirements, requirement.id)),
+    lostPrompts: ledger.prompts.filter((entry) => has(compaction.droppedPrompts, entry.n)),
+    lostLater: openLater(ledger).filter((item) => has(compaction.droppedLater, item.id)),
+    lostFailures: openFailures(ledger).filter((failure) => has(compaction.droppedFailures, failure.id))
+  }
+}
+
+function count(n, one, many = `${one}s`) {
+  return `${n} ${n === 1 ? one : many}`
+}
+
+export function restoreNotice(restored) {
+  if (!restored) return ''
+  const parts = [
+    restored.corrections && count(restored.corrections, 'correction'),
+    restored.constraints && count(restored.constraints, 'constraint'),
+    restored.later && count(restored.later, 'item for later', 'items for later'),
+    restored.listed && count(restored.listed, 'listed item'),
+    restored.failures && count(restored.failures, 'failing command')
+  ].filter(Boolean)
+  if (!parts.length) return ''
+  const shown = restored.corrections + restored.constraints + restored.later + restored.listed + restored.failures
+  const more = restored.lost > shown ? ` ${restored.lost - shown} more did not fit and stay readable with tether_recall and tether_pin list.` : ''
+  return `Tether: the compaction summary left out ${joinCounts(parts)}; Tether gave ${shown === 1 ? 'it' : 'them'} back to Claude.${more} Details: /tether:report`
 }
 
 export function refNudge(problems) {

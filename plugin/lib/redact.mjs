@@ -22,7 +22,8 @@ const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+):([^\s@/]+)@/gi
 const AUTH_HEADER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi
 const CURL_USER = /(\s(?:-u|--user)\s+[^\s:]+:)(\S+)/g
 const MYSQL_PASSWORD = /(\bmysql(?:dump|admin)?\b[^\n]*?\s-p)(\S{4,})/g
-const SECRET_KEY = '[A-Za-z_]*?(?:password|passwd|pwd|pass|passphrase|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|aws_secret_access_key)(?:_[A-Za-z]+)*'
+const CLI_PASSWORD = /(\b(?:(?:docker|podman|helm|oras)\s+(?:registry\s+)?login\b[^\n]*?\s(?:-p|--password)|sshpass\s+-p|az\s+login\b[^\n]*?\s(?:-p|--password)|redis-cli\b[^\n]*?\s-a|htpasswd\s+-b\S*\s+\S+\s+\S+)[=\s]*)("[^"]+"|'[^']+'|[^\s"']+)/gi
+const SECRET_KEY = '[A-Za-z_]*?(?:_key\\b|password|passwd|pwd|pass|passphrase|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|aws_secret_access_key)(?:_[A-Za-z]+)*'
 const QUOTED_ASSIGNMENT = new RegExp(`\\b(${SECRET_KEY})\\b(\\s*[:=]\\s*)(["'])([^"'\\n]{4,})\\3`, 'gi')
 const ASSIGNMENT = new RegExp(`\\b(${SECRET_KEY})\\b(\\s*[:=]\\s*)([^\\s"'\`,;}]{4,})`, 'gi')
 const JSON_FIELD = new RegExp(`("${SECRET_KEY}"\\s*:\\s*")([^"]{4,})(")`, 'gi')
@@ -46,6 +47,7 @@ export function redact(text) {
   out = out.replace(AUTH_HEADER, '$1 [redacted]')
   out = out.replace(CURL_USER, '$1[redacted]')
   out = out.replace(MYSQL_PASSWORD, '$1[redacted]')
+  out = out.replace(CLI_PASSWORD, '$1[redacted]')
   out = out.replace(JSON_FIELD, '$1[redacted]$3')
   out = out.replace(FLAG, '$1[redacted]')
   out = out.replace(QUOTED_ASSIGNMENT, (match, key, separator, quote, value) => (looksLikeSecret(value, key) ? `${key}${separator}${quote}[redacted]${quote}` : match))

@@ -1,6 +1,7 @@
-import { extractConstraints, typedText, MAX_PIN_CHARS } from './prompts.mjs'
+import { extractConstraints, extractDeferred, typedText, isCorrection, correctionText, MAX_PIN_CHARS } from './prompts.mjs'
 import { redact } from './redact.mjs'
 import { activeRequirements } from './anchor.mjs'
+import { recordLater, expireLater, openLater, openFailures } from './details.mjs'
 
 export const MAX_PROMPT_CHARS = 20000
 export const MAX_PROMPTS = 300
@@ -17,12 +18,12 @@ export function activePins(ledger) {
   return ledger.pins.filter((pin) => pin.status === 'active')
 }
 
-export function addPin(ledger, text, { source, fromPrompt = null } = {}) {
+export function addPin(ledger, text, { source, fromPrompt = null, kind = 'rule' } = {}) {
   const clean = redact(String(text ?? '')).replace(/\s+/g, ' ').trim().slice(0, MAX_PIN_CHARS)
   if (!clean) throw new Error('tether: pin text is empty')
   const existing = activePins(ledger).find((pin) => normalize(pin.text) === normalize(clean))
   if (existing) return { pin: existing, created: false }
-  const pin = { id: `P${ledger.pins.length + 1}`, text: clean, source, fromPrompt, status: 'active', at: now() }
+  const pin = { id: `P${ledger.pins.length + 1}`, text: clean, source, fromPrompt, kind, status: 'active', at: now() }
   ledger.pins.push(pin)
   return { pin, created: true }
 }
@@ -46,18 +47,28 @@ export function recordPrompt(ledger, prompt) {
   ledger.prompts.push(entry)
   if (ledger.prompts.length > MAX_PROMPTS) ledger.prompts = ledger.prompts.slice(-MAX_PROMPTS)
   const newPins = []
+  expireLater(ledger)
+  const newLater = recordLater(ledger, entry)
+  const deferred = extractDeferred(entry.text)
+  const laterTexts = deferred.map((text) => normalize(text))
   const room = MAX_AUTO_PINS - activePins(ledger).filter((pin) => pin.source === 'auto').length
-  const found = extractConstraints(entry.text)
+  const correction = isCorrection(entry.text)
+  let whole = correction ? correctionText(entry.text) : ''
+  for (const text of deferred) whole = whole.replace(text, ' ').replace(/\s+/g, ' ').trim()
+  if (!/\p{L}{3,}.*\p{L}{3,}/u.test(whole.replace(/^(?:no|nope|nah)\b[,.!]?/i, ''))) whole = ''
+  const extracted = whole && !whole.endsWith('…') ? [whole] : extractConstraints(entry.text)
+  const found = extracted.filter((text) => !laterTexts.some((later) => later.includes(normalize(text).replace(/[.!]+$/, ''))))
+  if (correction && !found.length && whole) found.push(whole)
   const allowed = Math.max(0, Math.min(MAX_PINS_PER_PROMPT, room))
   for (const constraint of found.slice(0, allowed)) {
-    const { pin, created } = addPin(ledger, constraint, { source: 'auto', fromPrompt: entry.n })
+    const { pin, created } = addPin(ledger, constraint, { source: 'auto', fromPrompt: entry.n, kind: correction ? 'correction' : 'rule' })
     if (created) newPins.push(pin)
   }
   if (found.length > allowed) {
     ledger.skippedPins = (ledger.skippedPins ?? 0) + found.length - allowed
     ledger.lastSkip = { prompt: entry.n, count: found.length - allowed, reason: room <= 0 ? `the limit of ${MAX_AUTO_PINS} automatic pins is reached` : `at most ${MAX_PINS_PER_PROMPT} pins are taken from one prompt` }
   }
-  return { entry, newPins }
+  return { entry, newPins, newLater }
 }
 
 function contentTokens(text) {
@@ -129,6 +140,17 @@ export function pinSurvives(pin, summary) {
   return clauses.every((clause) => clauseSurvives(clause, index))
 }
 
+function share(words, index) {
+  return words.length ? words.filter((word) => hasStem(index.words, word)).length / words.length : 1
+}
+
+export function failureSurvives(failure, summary) {
+  const index = summaryIndex(summary)
+  const command = normalize(failure.command).match(/(?<![-\w])\p{L}[\p{L}\p{N}_]{2,}/gu) ?? []
+  const error = (normalize(failure.error).match(/\p{L}{5,}/gu) ?? []).slice(0, 12)
+  return share([...new Set(command)], index) >= 0.7 && share([...new Set(error)], index) >= 0.5
+}
+
 export function promptSurvives(text, summary) {
   const index = summaryIndex(summary)
   const tokens = [...new Set(contentTokens(text))].slice(0, MAX_PROMPT_TOKENS)
@@ -148,7 +170,9 @@ export function recordCompaction(ledger, { trigger, summary }) {
   for (const pin of pins) (pinSurvives(pin, index) ? kept : dropped).push(pin.id)
   const droppedRequirements = activeRequirements(ledger).filter((requirement) => !pinSurvives(requirement, index)).map((requirement) => requirement.id)
   const droppedPrompts = ledger.prompts.filter((entry) => !promptSurvives(entry.text, index)).map((entry) => entry.n)
-  const record = { at: now(), trigger: trigger ?? 'unknown', afterPrompt: ledger.promptCount ?? ledger.prompts.length, summaryChars: text.length, measured: Boolean(text), kept, dropped, droppedRequirements, droppedPrompts, steps: ledger.steps ?? 0 }
+  const droppedLater = openLater(ledger).filter((item) => !pinSurvives(item, index)).map((item) => item.id)
+  const droppedFailures = openFailures(ledger).filter((failure) => !failureSurvives(failure, index)).map((failure) => failure.id)
+  const record = { at: now(), trigger: trigger ?? 'unknown', afterPrompt: ledger.promptCount ?? ledger.prompts.length, summaryChars: text.length, measured: Boolean(text), kept, dropped, droppedRequirements, droppedPrompts, droppedLater, droppedFailures, steps: ledger.steps ?? 0 }
   ledger.compactions.push(record)
   return record
 }

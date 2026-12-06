@@ -2,6 +2,7 @@ import { activeSessionId, activeSessions, loadLedger, saveLedger, ledgerLabel, p
 import { activePins, addPin, supersedePin } from './ledger.mjs'
 import { loadProjectPins, promote, demote } from './recurrence.mjs'
 import { retireRequirement } from './anchor.mjs'
+import { finishLater, failureLine } from './details.mjs'
 import { readdirSync } from 'node:fs'
 
 const MAX_RECALL_CHARS = 20000
@@ -28,14 +29,14 @@ export const TOOLS = [
   },
   {
     name: 'tether_pin',
-    description: 'List, add or supersede the user constraints Tether keeps in force for this session. Add a constraint the user stated that is missing from the list; supersede one the user has replaced or withdrawn. Promote a pin to every future session of this project, or demote a permanent one, only when the user asks for it.',
+    description: 'List, add or supersede the user constraints, corrections and items for later that Tether keeps in force for this session. Mark an item for later (L id) done with supersede once it is done. Add a constraint the user stated that is missing from the list; supersede one the user has replaced or withdrawn. Promote a pin to every future session of this project, or demote a permanent one, only when the user asks for it.',
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['list', 'add', 'supersede', 'promote', 'demote'] },
         text: { type: 'string', description: 'For add: the constraint, quoted or closely paraphrased from the user.' },
         fromPrompt: { type: 'integer', minimum: 1, description: 'For add: the prompt number the constraint came from.' },
-        id: { type: 'string', description: 'For supersede: a pin id such as P3, or a listed item id such as R2. For promote: a session pin id. For demote: a permanent pin id such as G1.' },
+        id: { type: 'string', description: 'For supersede: a pin id such as P3, a listed item id such as R2, or an item for later such as L1 once it is done. For promote: a session pin id. For demote: a permanent pin id such as G1.' },
         reason: { type: 'string', description: 'For supersede: what the user said that replaced it.' },
         ledger: LEDGER_ARG
       },
@@ -81,8 +82,11 @@ function recall(ledger, { numbers, query, limit = 10 }) {
 function listPins(ledger, env) {
   const permanent = loadProjectPins(ledger.projectDir, env).map((pin) => `${pin.id} [permanent]: ${pin.text}`)
   const session = ledger.pins.map((pin) => `${pin.id} [${pin.status}${pin.status === 'superseded' && pin.supersededBy ? ` by ${pin.supersededBy}` : ''}] (prompt ${pin.fromPrompt ?? '?'}, ${pin.source}): ${pin.text}`)
-  if (!permanent.length && !session.length) return `Ledger ${ledgerLabel(ledger)} has no pins.`
-  return [...permanent, ...session].join('\n')
+  const later = (ledger.later ?? []).map((item) => `${item.id} [${item.status === 'open' ? 'open, for later' : item.status}] (prompt ${item.fromPrompt}): ${item.text}`)
+  const failures = (ledger.failures ?? []).filter((failure) => failure.status === 'open').map((failure) => failureLine(failure).slice(2))
+  const failureHeading = 'Shell commands that failed and have not passed since (tool output):'
+  if (!permanent.length && !session.length && !later.length && !failures.length) return `Ledger ${ledgerLabel(ledger)} has no pins.`
+  return [...permanent, ...session, ...later, ...(failures.length ? [failureHeading, ...failures] : [])].join('\n')
 }
 
 export function callTool(name, args = {}, { projectDir, env = process.env } = {}) {
@@ -113,6 +117,12 @@ function callToolLocked(name, args, { projectDir, env, sessionId }) {
   }
   if (args.action === 'supersede') {
     if (!args.id) throw new Error('tether: supersede needs an id')
+    args.id = String(args.id).trim().toUpperCase()
+    if (/^L\d+$/.test(args.id)) {
+      finishLater(ledger, args.id, args.reason)
+      saveLedger(ledger, env)
+      return `Item for later ${args.id} is done.`
+    }
     if (/^R\d+$/.test(args.id)) {
       retireRequirement(ledger, args.id, args.reason)
       saveLedger(ledger, env)

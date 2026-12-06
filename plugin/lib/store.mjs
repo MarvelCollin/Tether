@@ -43,6 +43,8 @@ export function emptyLedger(sessionId, projectDir) {
     compactions: [],
     tools: { edits: [], tests: [] },
     checks: [],
+    later: [],
+    failures: [],
     lastCard: null,
     restoredThrough: 0
   }
@@ -51,6 +53,7 @@ export function emptyLedger(sessionId, projectDir) {
 const ACTIVE_WINDOW_MS = 10 * 60 * 1000
 const LOCK_WAIT_MS = 8000
 const LOCK_STALE_MS = 10000
+const LOCK_BUSY = new Set(['EEXIST', 'EPERM', 'EACCES', 'EBUSY'])
 const TMP_STALE_MS = 60000
 
 function sleep(ms) {
@@ -81,13 +84,28 @@ function ownerIsGone(lock) {
     return false
   }
   let pid
-  try { pid = Number(readFileSync(join(lock, 'pid'), 'utf8')) } catch { return false }
+  try { pid = Number(readFileSync(join(lock, 'pid'), 'utf8')) } catch (error) { return error.code === 'ENOENT' }
   if (!pid || pid === process.pid) return false
   try {
     process.kill(pid, 0)
     return false
   } catch (error) {
     return error.code === 'ESRCH'
+  }
+}
+
+function releaseLock(lock) {
+  try {
+    if (Number(readFileSync(join(lock, 'pid'), 'utf8')) !== process.pid) return
+  } catch {
+    return
+  }
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      rmSync(lock, { recursive: true, force: true })
+      if (!existsSync(lock)) return
+    } catch {}
+    sleep(10 + attempt * 5)
   }
 }
 
@@ -103,7 +121,7 @@ export function withLock(projectDir, sessionId, env, fn) {
       held = true
       try { writeFileSync(join(lock, 'pid'), String(process.pid)) } catch {}
     } catch (error) {
-      if (error.code !== 'EEXIST') break
+      if (!LOCK_BUSY.has(error.code)) break
       try {
         if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS || ownerIsGone(lock)) rmSync(lock, { recursive: true, force: true })
       } catch {}
@@ -114,11 +132,7 @@ export function withLock(projectDir, sessionId, env, fn) {
   try {
     return fn()
   } finally {
-    if (held) {
-      try {
-        if (Number(readFileSync(join(lock, 'pid'), 'utf8')) === process.pid) rmSync(lock, { recursive: true, force: true })
-      } catch {}
-    }
+    if (held) releaseLock(lock)
   }
 }
 

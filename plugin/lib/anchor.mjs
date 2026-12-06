@@ -1,4 +1,5 @@
 import { stripNonAuthored } from './prompts.mjs'
+import { openLater, laterLine } from './details.mjs'
 
 export const MIN_LIST_ITEMS = 3
 export const MAX_REQUIREMENT_CHARS = 300
@@ -108,12 +109,14 @@ export function requirementLines(ledger, budget) {
 
 export function anchorBlock(ledger, { pinLines, label }) {
   const task = taskPrompt(ledger)
+  const later = openLater(ledger)
   if (!task && !activeRequirements(ledger).length) return ''
   const parts = [`Tether ${label}: reminder after ${ledger.steps} tool calls in this session.`]
   const pins = pinLines(1200)
   if (pins.length) parts.push('Constraints the user stated:', ...pins)
   const requirements = requirementLines(ledger, ANCHOR_BUDGET.requirements)
   if (requirements.length) parts.push('Items the user listed:', ...requirements)
+  if (later.length) parts.push('Things the user asked to be done later, still open:', ...later.slice(-10).map(laterLine))
   if (task) {
     const body = task.text.length > ANCHOR_BUDGET.task ? `${task.text.slice(0, ANCHOR_BUDGET.task)}… [cut, full text: tether_recall numbers=[${task.n}]]` : task.text
     parts.push(`The user's latest substantial prompt, prompt ${task.n}, verbatim:`, body)

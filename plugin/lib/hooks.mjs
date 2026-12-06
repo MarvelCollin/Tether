@@ -1,6 +1,7 @@
 import { loadLedger, saveLedger, ledgerLabel, withLock } from './store.mjs'
-import { activePins, recordPrompt, recordCompaction, recordToolUse, recordCheck, recordInjection } from './ledger.mjs'
-import { pinCard, pinLines, fullPinLines, pinsSignature, precompactInstructions, restoreBlock, restoreMode, refNudge, projectPinsBlock } from './render.mjs'
+import { activePins, recordPrompt, recordCompaction, recordToolUse, recordCheck, recordInjection, EDIT_TOOLS } from './ledger.mjs'
+import { pinCard, pinLines, fullPinLines, pinsSignature, precompactInstructions, buildRestore, restoreMode, refNudge, projectPinsBlock, restoreNotice, countRestored } from './render.mjs'
+import { recordCommand, repeatWarning, openLater, openFailures, laterLine, failureLine, resetRepeatRuns, ageFailures, FAILURES_HEADING } from './details.mjs'
 import { recordRequirements, countStep, markAnchored, anchorBlock } from './anchor.mjs'
 import { loadProjectPins, recurrence } from './recurrence.mjs'
 import { checkRefs } from './refs.mjs'
@@ -29,8 +30,10 @@ function projectDirOf(input, env = process.env) {
   return env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()
 }
 
-function context(event, text) {
-  return text ? { hookSpecificOutput: { hookEventName: event, additionalContext: text } } : null
+function context(event, text, notice = '', env = process.env) {
+  const output = text ? { hookSpecificOutput: { hookEventName: event, additionalContext: text } } : {}
+  if (notice && String(env.TETHER_NOTICE ?? '').toLowerCase() !== 'off') output.systemMessage = notice
+  return Object.keys(output).length ? output : null
 }
 
 function safeRecurrence(ledger, env) {
@@ -51,36 +54,48 @@ function unrestoredCompaction(ledger) {
   return ledger.compactions.length > after ? ledger.compactions.at(-1) : null
 }
 
+const NOTHING = { block: '', notice: '' }
+
 function deliverRestore(ledger, projectDir, env, { allowFallback }) {
   const pending = ledger.pendingRestore
-  if (!pending) return ''
+  if (!pending) return NOTHING
   const record = unrestoredCompaction(ledger)
   if (restoreMode(env) === 'off') {
     ledger.pendingRestore = null
-    if (record) ledger.restoredThrough = ledger.compactions.length
+    if (record) {
+      ledger.restoredThrough = ledger.compactions.length
+      record.restored = null
+    }
     markAnchored(ledger)
-    return ''
+    return NOTHING
   }
-  if (!record && !(allowFallback && Date.now() - Date.parse(pending.at) > FALLBACK_AFTER_MS)) return ''
+  if (!record && !(allowFallback && Date.now() - Date.parse(pending.at) > FALLBACK_AFTER_MS)) return NOTHING
   const mode = record ? restoreMode(env) : 'full'
   const previous = record ? ledger.compactions.at(-2) : ledger.compactions.at(-1)
   const here = record ? record.steps ?? 0 : ledger.steps ?? 0
   const gap = previous ? here - (previous.steps ?? 0) : Infinity
-  const crowded = gap < thrashSteps(env)
+  const crowded = record?.trigger !== 'manual' && gap < thrashSteps(env)
   let block
+  let restored = null
   if (crowded) {
     const lost = record ? activePins(ledger).filter((pin) => record.dropped.includes(pin.id)) : []
-    const note = `Tether ${ledgerLabel(ledger)}: this compaction came ${gap} tool call${gap === 1 ? '' : 's'} after the previous one, so Tether re-injects only constraints the summary lost, to leave room in context. The user's full words are readable with tether_recall; read large files in parts.`
-    block = lost.length ? [note, ...fullPinLines(lost, 1500)].join('\n') : note
+    const lostLater = record ? openLater(ledger).filter((item) => (record.droppedLater ?? []).includes(item.id)) : []
+    const lostFailures = record ? openFailures(ledger).filter((failure) => (record.droppedFailures ?? []).includes(failure.id)).slice(-5) : []
+    const note = `Tether ${ledgerLabel(ledger)}: this compaction came ${gap} tool call${gap === 1 ? '' : 's'} after the previous one, so Tether re-injects only what the summary lost from the user's constraints, corrections, items for later and failing commands, to leave room in context. The user's full words are readable with tether_recall; read large files in parts.`
+    block = [note, ...(lost.length ? fullPinLines(lost, 1500) : []), ...lostLater.map(laterLine), ...(lostFailures.length ? [FAILURES_HEADING, ...lostFailures.map(failureLine)] : [])].join('\n')
+    if (record) restored = countRestored(block, ledger, record)
   } else {
-    block = restoreBlock(ledger, { projectPins: loadProjectPins(projectDir, env), mode, compaction: record })
+    const built = buildRestore(ledger, { projectPins: loadProjectPins(projectDir, env), mode, compaction: record })
+    block = built.text
+    restored = built.restored
     markAnchored(ledger)
   }
+  if (record) record.restored = restored
   if (record) ledger.restoredThrough = ledger.compactions.length
   ledger.pendingRestore = null
   ledger.lastRestoreAt = new Date().toISOString()
   if (block) recordInjection(ledger, crowded ? 'restore-crowded' : record ? 'restore' : 'restore-fallback', block)
-  return block
+  return { block, notice: record ? restoreNotice(restored) : '' }
 }
 
 function joinBlocks(...blocks) {
@@ -98,7 +113,7 @@ function handleLocked(event, input, env, projectDir) {
 
   switch (event) {
     case 'UserPromptSubmit': {
-      const restore = deliverRestore(ledger, projectDir, env, { allowFallback: true })
+      const { block: restore, notice } = deliverRestore(ledger, projectDir, env, { allowFallback: true })
       const recorded = recordPrompt(ledger, input.prompt)
       if (!recorded && !restore) return null
       let card = ''
@@ -113,7 +128,7 @@ function handleLocked(event, input, env, projectDir) {
           }
         }
       }
-      output = context(event, joinBlocks(restore, card))
+      output = context(event, joinBlocks(restore, card), notice, env)
       break
     }
     case 'PreCompact': {
@@ -130,8 +145,8 @@ function handleLocked(event, input, env, projectDir) {
     case 'SessionStart': {
       if (input.source === 'compact') {
         ledger.pendingRestore = { at: new Date().toISOString(), seen: ledger.compactions.length }
-        const restore = deliverRestore(ledger, projectDir, env, { allowFallback: false })
-        output = context(event, restore)
+        const { block: restore, notice } = deliverRestore(ledger, projectDir, env, { allowFallback: false })
+        output = context(event, restore, notice, env)
         break
       }
       if (input.source === 'startup' || input.source === 'clear') {
@@ -152,7 +167,15 @@ function handleLocked(event, input, env, projectDir) {
         error: input.error
       })
       if (input.agent_id) break
-      const restore = deliverRestore(ledger, projectDir, env, { allowFallback: true })
+      if (EDIT_TOOLS.has(input.tool_name)) resetRepeatRuns(ledger)
+      ageFailures(ledger)
+      let warning = ''
+      if (input.tool_name === 'Bash' || input.tool_name === 'PowerShell') {
+        const failure = recordCommand(ledger, { command: input.tool_input?.command, failed: event === 'PostToolUseFailure', error: input.error, interrupted: input.is_interrupt })
+        if (String(env.TETHER_REPEATS ?? '').toLowerCase() !== 'off') warning = repeatWarning(failure)
+        if (warning) recordInjection(ledger, 'repeat', warning)
+      }
+      const { block: restore, notice } = deliverRestore(ledger, projectDir, env, { allowFallback: true })
       let anchor = ''
       if (!restore && countStep(ledger, env)) {
         anchor = anchorBlock(ledger, { pinLines: (budget) => pinLines(activePins(ledger), budget), label: ledgerLabel(ledger) })
@@ -161,7 +184,7 @@ function handleLocked(event, input, env, projectDir) {
       } else if (restore) {
         ledger.steps = (ledger.steps ?? 0) + 1
       }
-      output = context(event, joinBlocks(restore, anchor))
+      output = context(event, joinBlocks(restore, warning, anchor), notice, env)
       break
     }
     case 'Stop': {
@@ -175,6 +198,19 @@ function handleLocked(event, input, env, projectDir) {
           const nudge = refNudge(problems)
           output = context(event, nudge)
           recordInjection(ledger, 'nudge', nudge)
+        }
+      }
+      const laterMode = mode('TETHER_LATER', 'observe', env)
+      const open = openLater(ledger)
+      if (laterMode !== 'off' && open.length) {
+        const reminded = new Set(ledger.laterRemindedIds ?? [])
+        const remind = laterMode === 'nudge' && !input.stop_hook_active && !output && open.some((item) => !reminded.has(item.id))
+        recordCheck(ledger, { kind: 'later', mode: laterMode, open: open.map((item) => item.id), reminded: remind })
+        if (remind) {
+          const reminder = ['Tether: before you finish, the user asked for these to be done later and they are still open:', ...open.map(laterLine), 'If one is done, mark it with tether_pin supersede. If the work is not finished yet, carry on.'].join('\n')
+          ledger.laterRemindedIds = [...reminded, ...open.map((item) => item.id).filter((id) => !reminded.has(id))]
+          output = context(event, reminder)
+          recordInjection(ledger, 'later', reminder)
         }
       }
       if (claimMode !== 'off') {
